@@ -187,4 +187,5 @@ func shortAgo(_ date: Date?) -> String {
     let f = RelativeDateTimeFormatter()
     f.unitsStyle = .abbreviated
     return f.localizedString(for: date, relativeTo: Date()).uppercased()
+        .replacingOccurrences(of: " AGO", with: "").replacingOccurrences(of: "IN ", with: "")
 }

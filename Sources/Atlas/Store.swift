@@ -11,6 +11,41 @@ final class ProjectStore: ObservableObject {
     @Published var projects: [Project] = []
     @Published var scanning = false
     @Published var lastScan: Date?
+    /// Short confirmation shown at the bottom of the window ("LINK COPIED").
+    @Published var toast: (text: String, ok: Bool)?
+
+    func flash(_ text: String, ok: Bool = true) {
+        withAnimation(.snappy) { toast = (text, ok) }
+        let shown = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            if self?.toast?.text == shown { withAnimation(.snappy) { self?.toast = nil } }
+        }
+    }
+
+    /// Copies a one-time login link for the project's org (sf org open --url-only).
+    func copyOrgLink(_ p: Project) {
+        guard let alias = p.org?.alias else { return }
+        flash("GETTING LOGIN LINK…")
+        Task.detached {
+            let r = Actions.orgLoginURL(alias: alias, in: p.url)
+            await MainActor.run {
+                if let url = r.url {
+                    Actions.copy(url)
+                    self.flash("LOGIN LINK COPIED · paste in any browser")
+                } else if r.expired {
+                    self.flash("SESSION EXPIRED · run: sf org login web -a \"\(alias)\"", ok: false)
+                } else {
+                    self.flash("COULDN'T GET LINK · is \(alias) logged in?", ok: false)
+                }
+            }
+        }
+    }
+
+    func copyInstanceURL(_ p: Project) {
+        guard let url = p.org?.instanceURL else { flash("NO INSTANCE URL · log in first", ok: false); return }
+        Actions.copy(url)
+        flash("INSTANCE URL COPIED")
+    }
     @Published var pinned: Set<String> {
         didSet { UserDefaults.standard.set(Array(pinned), forKey: "pinned") }
     }
@@ -159,6 +194,31 @@ enum Actions {
         task.arguments = ["-lc", "sf org open -o \"$1\"", "zsh", alias]
         task.currentDirectoryURL = p.url
         try? task.run()
+    }
+
+    /// Runs `sf org open --url-only --json` and returns the frontdoor URL (contains a session token).
+    nonisolated static func orgLoginURL(alias: String, in dir: URL) -> (url: String?, expired: Bool) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        task.arguments = ["-lc", "sf org open --url-only --json -o \"$1\"", "zsh", alias]
+        task.currentDirectoryURL = dir
+        let out = Pipe()
+        task.standardOutput = out
+        task.standardError = Pipe()
+        guard (try? task.run()) != nil else { return (nil, false) }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        // Warnings can precede the JSON; parse from the first brace.
+        guard let text = String(data: data, encoding: .utf8), let start = text.firstIndex(of: "{"),
+              let json = try? JSONSerialization.jsonObject(with: Data(text[start...].utf8)) as? [String: Any] else { return (nil, false) }
+        if let result = json["result"] as? [String: Any], let url = result["url"] as? String { return (url, false) }
+        let msg = (json["message"] as? String ?? "").lowercased()
+        return (nil, msg.contains("expired") || msg.contains("refresh token"))
+    }
+
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     static func buildAndInstall(_ p: Project) { runInTerminal(p, "./build.sh") }

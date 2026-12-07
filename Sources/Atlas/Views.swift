@@ -119,6 +119,18 @@ struct ContentView: View {
             .onChange(of: mode.autoSidebar) { _, _ in sidebarOverride = nil }  // crossing the breakpoint resets a manual toggle
             .onAppear { if !mode.inspectorDocked(sidebar: sidebar) { showInspector = false } }
         }
+        .overlay(alignment: .bottom) {
+            if let t = store.toast {
+                Text(t.text)
+                    .font(Neo.display(15))
+                    .foregroundStyle(t.ok ? Neo.ink : .white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .brutal(t.ok ? Neo.green : Neo.red, shadow: 5)
+                    .rotationEffect(.degrees(-1.5))
+                    .padding(.bottom, 28)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .background(Neo.paper)
         .foregroundStyle(Neo.ink)
         .ignoresSafeArea()
@@ -229,7 +241,7 @@ struct ContentView: View {
                      text: search.isEmpty ? "Try another category or add a folder to scan." : "Nothing matches “\(search)”.",
                      fill: Neo.pink)
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 282), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
                 ForEach(visible) { p in
                     ProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
                         .onTapGesture(count: 2) { Actions.open(p, in: .preferred(for: p.kind)) }
@@ -487,14 +499,19 @@ struct ProjectCard: View {
                 Spacer(minLength: 6)
 
                 HStack(spacing: 7) {
-                    Text(shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
-                        .minimumScaleFactor(0.7).layoutPriority(-1)
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock.fill").font(.system(size: 9, weight: .bold))
+                        Text(shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
+                    }
+                    .help(project.modified.map { "Edited " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
+                    .fixedSize()
                     Spacer(minLength: 2)
                     NeoIconButton(symbol: "terminal.fill", help: "Open in Terminal") { Actions.terminal(project) }
                         .fixedSize()
                     NeoIconButton(symbol: "folder.fill", help: "Show in Finder") { Actions.reveal(project) }
                     if project.org != nil {
                         NeoIconButton(symbol: "safari.fill", help: "Open org in browser", fill: Neo.blue) { Actions.openOrg(project) }
+                        NeoIconButton(symbol: "link", help: "Copy org login link (paste in any browser)", fill: Neo.blue) { store.copyOrgLink(project) }
                     }
                     if project.installedApp != nil {
                         NeoIconButton(symbol: "play.fill", help: "Launch app", fill: Neo.green) { Actions.launch(project) }
@@ -578,6 +595,8 @@ struct ProjectMenu: View {
         if project.org != nil {
             Divider()
             Button("Open Org in Browser") { Actions.openOrg(project) }
+            Button("Copy Org Login Link") { store.copyOrgLink(project) }
+            Button("Copy Instance URL") { store.copyInstanceURL(project) }
         }
         if project.hasBuildScript || project.installedApp != nil {
             Divider()
@@ -705,7 +724,13 @@ struct DetailContent: View {
                                e == Editor.preferred(for: project.kind) ? Neo.ink : .white,
                                e == Editor.preferred(for: project.kind) ? .white : Neo.ink) { Actions.open(project, in: e) }
                     }
-                    if project.org != nil { action("Open Org in Browser", "safari.fill", Neo.blue) { Actions.openOrg(project) } }
+                    if project.org != nil {
+                        action("Open Org in Browser", "safari.fill", Neo.blue) { Actions.openOrg(project) }
+                        action("Copy Org Login Link", "link", Neo.blue) { store.copyOrgLink(project) }
+                        if project.org?.instanceURL != nil {
+                            action("Copy Instance URL", "doc.on.doc.fill") { store.copyInstanceURL(project) }
+                        }
+                    }
                     if project.installedApp != nil { action("Launch \(project.appName ?? "App")", "play.fill", Neo.green) { Actions.launch(project) } }
                     if project.hasBuildScript { action("Build & Install", "hammer.fill", Neo.yellow) { Actions.buildAndInstall(project) } }
                     action("Start Claude Code Here", "sparkles", Neo.orange) { Actions.claude(project) }
