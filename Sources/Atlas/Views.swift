@@ -179,6 +179,22 @@ struct ProjectCard: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.middle)
 
+            if let org = project.org {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .foregroundStyle(envColor(org))
+                    if let user = org.username {
+                        Text(user).fontWeight(.medium)
+                            .lineLimit(1).truncationMode(.middle)
+                            .textSelection(.enabled)
+                    } else {
+                        Text("Not logged in to “\(org.alias)”").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+                .help(org.username.map { "Connected as \($0) (alias: \(org.alias))" } ?? "No sf CLI login found for alias \(org.alias)")
+            }
+
             FlowChips(chips: chips)
 
             Spacer(minLength: 0)
