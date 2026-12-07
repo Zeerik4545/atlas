@@ -15,6 +15,20 @@ enum Scope: Hashable {
     }
 }
 
+/// Layout breakpoints, decided from the window width.
+struct LayoutMode {
+    let width: CGFloat
+    static let sidebarW: CGFloat = 236
+    static let inspectorW: CGFloat = 340
+
+    /// Sidebar shows by default when there's room for it plus a usable content area.
+    var autoSidebar: Bool { width >= 900 }
+    /// Inspector sits beside the content when the content keeps at least ~600pt; otherwise it floats over it.
+    func inspectorDocked(sidebar: Bool) -> Bool {
+        width - (sidebar ? Self.sidebarW + 3 : 0) - Self.inspectorW - 3 >= 600
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var store: ProjectStore
     @State private var scope: Scope = .category(.all)
@@ -22,6 +36,7 @@ struct ContentView: View {
     @State private var sort: SortOrder = .recent
     @State private var selection: Project.ID?
     @State private var showInspector = true
+    @State private var sidebarOverride: Bool?   // nil = follow the window width
     @FocusState private var searchFocused: Bool
 
     private func inScope(_ p: Project) -> Bool {
@@ -52,57 +67,99 @@ struct ContentView: View {
     private var selected: Project? { store.projects.first { $0.id == selection } }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Sidebar(scope: $scope)
-                .frame(width: 236)
-            Rectangle().fill(Neo.ink).frame(width: 3)
+        GeometryReader { geo in
+            let mode = LayoutMode(width: geo.size.width)
+            let sidebar = sidebarOverride ?? mode.autoSidebar
+            let docked = mode.inspectorDocked(sidebar: sidebar)
+            let mainW = geo.size.width - (sidebar ? LayoutMode.sidebarW + 3 : 0)
+                - (showInspector && docked ? LayoutMode.inspectorW + 3 : 0)
 
-            VStack(spacing: 0) {
-                header
-                Rectangle().fill(Neo.ink).frame(height: 3)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        StatsRow(scope: $scope)
-                        FilterChips(scope: $scope)
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(scope.title).font(Neo.display(22))
-                            Text("\(visible.count)").font(Neo.mono(14, .bold))
-                                .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
-                            Spacer()
+            HStack(spacing: 0) {
+                if sidebar {
+                    Sidebar(scope: $scope)
+                        .frame(width: LayoutMode.sidebarW)
+                        .transition(.move(edge: .leading))
+                    Rectangle().fill(Neo.ink).frame(width: 3)
+                }
+
+                ZStack(alignment: .trailing) {
+                    mainColumn(width: mainW, sidebar: sidebar)
+
+                    // Narrow window: inspector floats over the content instead of squeezing it.
+                    if showInspector && !docked {
+                        Color.black.opacity(0.18)
+                            .onTapGesture { withAnimation(.snappy) { showInspector = false } }
+                            .transition(.opacity)
+                        HStack(spacing: 0) {
+                            Rectangle().fill(Neo.ink).frame(width: 3)
+                            Inspector(project: selected, onClose: { withAnimation(.snappy) { showInspector = false } })
+                                .frame(width: min(LayoutMode.inspectorW, mainW - 40))
                         }
-                        grid
+                        .background(Rectangle().fill(Neo.ink).offset(x: -6))
+                        .transition(.move(edge: .trailing))
                     }
-                    .padding(.horizontal, 26).padding(.top, 24).padding(.bottom, 40)
+                }
+                .frame(maxWidth: .infinity)
+                .clipped()
+
+                if showInspector && docked {
+                    Rectangle().fill(Neo.ink).frame(width: 3)
+                    Inspector(project: selected, onClose: nil)
+                        .frame(width: LayoutMode.inspectorW)
+                        .transition(.move(edge: .trailing))
                 }
             }
-            .frame(maxWidth: .infinity)
-
-            if showInspector {
-                Rectangle().fill(Neo.ink).frame(width: 3)
-                Inspector(project: selected)
-                    .frame(width: 340)
+            .background {
+                // Keyboard shortcuts with no visible control
+                Button("Search") { searchFocused = true }.keyboardShortcut("k").hidden()
+                Button("Find") { searchFocused = true }.keyboardShortcut("f").hidden()
+                Button("Toggle Details") { withAnimation(.snappy) { showInspector.toggle() } }.keyboardShortcut("i").hidden()
+                Button("Toggle Sidebar") { withAnimation(.snappy) { sidebarOverride = !sidebar } }.keyboardShortcut("0").hidden()
             }
+            .onChange(of: mode.autoSidebar) { _, _ in sidebarOverride = nil }  // crossing the breakpoint resets a manual toggle
+            .onAppear { if !mode.inspectorDocked(sidebar: sidebar) { showInspector = false } }
         }
         .background(Neo.paper)
         .foregroundStyle(Neo.ink)
         .ignoresSafeArea()
         .preferredColorScheme(.light)
-        .background {
-            // Keyboard shortcuts with no visible control
-            Button("Search") { searchFocused = true }.keyboardShortcut("k").hidden()
-            Button("Find") { searchFocused = true }.keyboardShortcut("f").hidden()
-            Button("Toggle Details") { showInspector.toggle() }.keyboardShortcut("i").hidden()
+    }
+
+    private func mainColumn(width: CGFloat, sidebar: Bool) -> some View {
+        VStack(spacing: 0) {
+            header(width: width, sidebar: sidebar)
+            Rectangle().fill(Neo.ink).frame(height: 3)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    StatsRow(scope: $scope, width: width - (width < 600 ? 32 : 52))
+                    FilterChips(scope: $scope)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(scope.title).font(Neo.display(22)).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("\(visible.count)").font(Neo.mono(14, .bold))
+                            .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
+                        Spacer()
+                    }
+                    grid
+                }
+                .padding(.horizontal, width < 600 ? 16 : 26).padding(.top, 24).padding(.bottom, 40)
+            }
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
-            Sticker(text: "ATLAS", fill: Neo.yellow, fg: Neo.ink, size: 22, angle: -2)
-                .padding(.leading, 4)
+    private func header(width: CGFloat, sidebar: Bool) -> some View {
+        let compact = width < 880
+        return HStack(spacing: compact ? 10 : 16) {
+            NeoIconButton(symbol: "sidebar.left", help: "Show or hide sidebar (⌘0)", fill: sidebar ? Neo.yellow : .white) {
+                withAnimation(.snappy) { sidebarOverride = !sidebar }
+            }
+            if !compact {
+                Sticker(text: "ATLAS", fill: Neo.yellow, fg: Neo.ink, size: 22, angle: -2)
+                    .fixedSize()
+            }
 
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .heavy))
-                TextField("search projects, orgs, users…", text: $search)
+                TextField(compact ? "search…" : "search projects, orgs, users…", text: $search)
                     .textFieldStyle(.plain)
                     .font(Neo.display(16, .medium))
                     .focused($searchFocused)
@@ -110,46 +167,57 @@ struct ContentView: View {
                     Button { search = "" } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)) }
                         .buttonStyle(.plain).accessibilityLabel("Clear search")
                 }
-                Text("⌘K").font(Neo.mono(11, .bold))
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+                if !compact {
+                    Text("⌘K").font(Neo.mono(11, .bold))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+                }
             }
             .padding(.horizontal, 14).frame(height: 44)
+            .frame(minWidth: 120, maxWidth: 520)
             .brutal(.white, shadow: 5)
-            .frame(maxWidth: 520)
+            .layoutPriority(1)
 
             Spacer(minLength: 0)
 
-            Menu {
+            // Click cycles the sort order; right-click lists them all.
+            Button {
+                let all = SortOrder.allCases
+                sort = all[(all.firstIndex(of: sort)! + 1) % all.count]
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.arrow.down").font(.system(size: 11, weight: .heavy))
+                    if !compact { Text(sort.rawValue.uppercased()).font(Neo.mono(11, .bold)) }
+                }
+            }
+            .buttonStyle(NeoButtonStyle(fill: .white, shadow: 4, hPad: compact ? 9 : 11, vPad: 9))
+            .fixedSize()
+            .help("Sort: \(sort.rawValue) (click to change)")
+            .contextMenu {
                 Picker("Sort", selection: $sort) {
                     ForEach(SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.inline)
-            } label: {
-                HStack(spacing: 6) {
-                    Text("SORT: \(sort.rawValue.uppercased())").font(Neo.mono(11, .bold))
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy))
-                }
-                .padding(.horizontal, 12).frame(height: 36)
-                .brutal(.white, shadow: 4, border: 2.5)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
 
             Button { store.scan() } label: {
                 HStack(spacing: 6) {
                     if store.scanning { ProgressView().controlSize(.small).tint(Neo.yellow) }
-                    Text(store.scanning ? "SCANNING" : "RESCAN ↻")
+                    if compact { if !store.scanning { Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .heavy)) } }
+                    else { Text(store.scanning ? "SCANNING" : "RESCAN ↻") }
                 }
             }
-            .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.yellow, shadow: 4, shadowColor: Neo.pink, font: Neo.display(15), hPad: 16, vPad: 8))
+            .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.yellow, shadow: 4, shadowColor: Neo.pink, font: Neo.display(15), hPad: compact ? 11 : 16, vPad: 8))
             .keyboardShortcut("r")
             .help("Rescan (⌘R)")
+            .fixedSize()
 
             NeoIconButton(symbol: "sidebar.right", help: "Show or hide details (⌘I)", fill: showInspector ? Neo.yellow : .white) {
-                showInspector.toggle()
+                withAnimation(.snappy) { showInspector.toggle() }
             }
         }
-        .padding(.leading, 22).padding(.trailing, 26)
+        // Leave room for the window's traffic lights when the sidebar is hidden.
+        .padding(.leading, sidebar ? 22 : 84).padding(.trailing, compact ? 16 : 26)
         .padding(.top, 22).padding(.bottom, 18)
     }
 
@@ -161,11 +229,11 @@ struct ContentView: View {
                      text: search.isEmpty ? "Try another category or add a folder to scan." : "Nothing matches “\(search)”.",
                      fill: Neo.pink)
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 268), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
                 ForEach(visible) { p in
                     ProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
                         .onTapGesture(count: 2) { Actions.open(p, in: .preferred(for: p.kind)) }
-                        .simultaneousGesture(TapGesture().onEnded { selection = p.id; showInspector = true })
+                        .simultaneousGesture(TapGesture().onEnded { selection = p.id; withAnimation(.snappy) { showInspector = true } })
                         .contextMenu { ProjectMenu(project: p) }
                 }
             }
@@ -191,6 +259,8 @@ struct EmptyBox: View {
 struct StatsRow: View {
     @EnvironmentObject var store: ProjectStore
     @Binding var scope: Scope
+    /// Width available to the row; decides between one row and a grid.
+    var width: CGFloat = 1000
 
     var body: some View {
         let orgs = Set(store.projects.compactMap { $0.org?.alias }).count
@@ -198,24 +268,40 @@ struct StatsRow: View {
         let mac = store.projects.filter { $0.kind.category == .mac }
         let installed = mac.filter { $0.installedApp != nil }.count
 
-        HStack(alignment: .top, spacing: 18) {
-            Button { scope = .category(.all) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.roots.count == 1 ? store.roots[0].path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "\(store.roots.count) folders")
-                        .font(Neo.mono(11, .bold)).foregroundStyle(Neo.yellow).lineLimit(1)
-                    Text("\(store.projects.count)").font(Neo.display(52)).foregroundStyle(.white)
-                    Text("PROJECTS FOUND").font(Neo.display(15)).foregroundStyle(.white)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
-                .brutal(Neo.ink, shadow: 6, shadowColor: Neo.blue)
+        let big = Button { scope = .category(.all) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.roots.count == 1 ? store.roots[0].path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "\(store.roots.count) folders")
+                    .font(Neo.mono(11, .bold)).foregroundStyle(Neo.yellow).lineLimit(1)
+                Text("\(store.projects.count)").font(Neo.display(52)).foregroundStyle(.white)
+                Text("PROJECTS FOUND").font(Neo.display(15)).foregroundStyle(.white).lineLimit(1)
             }
-            .buttonStyle(.plain)
-            .frame(minWidth: 240, maxWidth: .infinity)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            .brutal(Neo.ink, shadow: 6, shadowColor: Neo.blue)
+        }
+        .buttonStyle(.plain)
 
-            StatTile(n: orgs, label: "SF ORGS", sub: "connected projects", fill: Neo.blue) { scope = .category(.salesforce) }
+        let tiles = Group {
+            StatTile(n: orgs, label: "SF ORGS", sub: "connected", fill: Neo.blue) { scope = .category(.salesforce) }
             StatTile(n: prod, label: "TOUCH PROD", sub: "deploy carefully!", fill: Neo.red) { scope = .production }
             StatTile(n: mac.count, label: "MAC APPS", sub: "\(installed) installed", fill: Neo.violet) { scope = .category(.mac) }
+        }
+
+        if width >= 820 {
+            HStack(alignment: .top, spacing: 18) {
+                big.frame(minWidth: 220, maxWidth: .infinity).layoutPriority(1)
+                tiles
+            }
+        } else if width >= 520 {
+            VStack(alignment: .leading, spacing: 18) {
+                big
+                HStack(alignment: .top, spacing: 18) { tiles }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                big
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)], spacing: 18) { tiles }
+            }
         }
     }
 }
@@ -227,16 +313,14 @@ struct StatTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(n)").font(Neo.display(40))
-                Text(label).font(Neo.display(14))
-                Text(sub).font(Neo.mono(11))
+                Text(label).font(Neo.display(14)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(sub).font(Neo.mono(11)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(width: 150, alignment: .topLeading)
-            .frame(minHeight: 104, alignment: .topLeading)
+            .frame(minWidth: 130, maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
             .brutal(fill)
         }
         .buttonStyle(.plain)
-        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -404,8 +488,10 @@ struct ProjectCard: View {
 
                 HStack(spacing: 7) {
                     Text(shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
-                    Spacer(minLength: 4)
+                        .minimumScaleFactor(0.7).layoutPriority(-1)
+                    Spacer(minLength: 2)
                     NeoIconButton(symbol: "terminal.fill", help: "Open in Terminal") { Actions.terminal(project) }
+                        .fixedSize()
                     NeoIconButton(symbol: "folder.fill", help: "Show in Finder") { Actions.reveal(project) }
                     if project.org != nil {
                         NeoIconButton(symbol: "safari.fill", help: "Open org in browser", fill: Neo.blue) { Actions.openOrg(project) }
@@ -501,6 +587,7 @@ struct ProjectMenu: View {
 
 struct Inspector: View {
     let project: Project?
+    var onClose: (() -> Void)?
     var body: some View {
         ScrollView {
             if let project { DetailContent(project: project) }
@@ -515,6 +602,12 @@ struct Inspector: View {
             }
         }
         .background(Neo.paper2)
+        .overlay(alignment: .topLeading) {
+            if let onClose {
+                NeoIconButton(symbol: "xmark", help: "Close details", fill: .white, action: onClose)
+                    .padding(.leading, 18).padding(.top, 10)
+            }
+        }
     }
 }
 

@@ -11,7 +11,7 @@ struct AtlasApp: App {
         WindowGroup("Atlas") {
             ContentView()
                 .environmentObject(store)
-                .frame(minWidth: 1100, minHeight: 640)
+                .frame(minWidth: 640, minHeight: 560)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
