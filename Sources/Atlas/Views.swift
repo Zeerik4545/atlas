@@ -509,8 +509,14 @@ struct ProjectCard: View {
         .frame(minHeight: 232, alignment: .top)
         .brutal(.white, shadow: selected ? 8 : 6, shadowColor: selected ? Neo.pink : Neo.ink, border: selected ? 3.5 : 3)
         .overlay(alignment: .topTrailing) {
-            if project.org?.isSandbox == false {
-                Sticker(text: "PROD!").offset(x: 10, y: -14)
+            if let org = project.org {
+                if org.isScratch {
+                    Sticker(text: "SCRATCH", fill: Neo.violet, fg: Neo.ink, angle: -5).offset(x: 10, y: -14)
+                } else if org.isSandbox == false {
+                    Sticker(text: "PROD!").offset(x: 10, y: -14)
+                } else if org.isSandbox == true {
+                    Sticker(text: "SANDBOX", fill: Neo.green, fg: Neo.ink, angle: -5).offset(x: 10, y: -14)
+                }
             }
         }
         .contentShape(Rectangle())
