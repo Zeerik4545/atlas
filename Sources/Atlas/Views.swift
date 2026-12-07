@@ -1,16 +1,39 @@
 import SwiftUI
 
+/// What the sidebar (or a stat tile) is filtering by.
+enum Scope: Hashable {
+    case category(Category)
+    case org(String)
+    case production
+
+    var title: String {
+        switch self {
+        case .category(let c): c.rawValue.uppercased()
+        case .org(let a): "ORG · \(a.uppercased())"
+        case .production: "TOUCHING PROD"
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var store: ProjectStore
-    @State private var category: Category? = .all
+    @State private var scope: Scope = .category(.all)
     @State private var search = ""
     @State private var sort: SortOrder = .recent
     @State private var selection: Project.ID?
     @State private var showInspector = true
+    @FocusState private var searchFocused: Bool
+
+    private func inScope(_ p: Project) -> Bool {
+        switch scope {
+        case .category(let c): store.matches(p, c)
+        case .org(let alias): p.org?.alias == alias
+        case .production: p.org?.isSandbox == false
+        }
+    }
 
     private var visible: [Project] {
-        let cat = category ?? .all
-        var list = store.projects.filter { store.matches($0, cat) }
+        var list = store.projects.filter(inScope)
         if !search.isEmpty {
             list = list.filter { p in
                 [p.name, p.kind.label, p.displayPath, p.org?.alias ?? "", p.org?.username ?? "", p.branch ?? ""]
@@ -23,70 +46,218 @@ struct ContentView: View {
         case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .type: list.sort { ($0.kind.label, $0.name) < ($1.kind.label, $1.name) }
         }
-        // Pinned float to the top
         return list.filter { store.pinned.contains($0.id) } + list.filter { !store.pinned.contains($0.id) }
     }
 
     private var selected: Project? { store.projects.first { $0.id == selection } }
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar(category: $category)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220)
-        } detail: {
-            Group {
-                if store.projects.isEmpty && store.scanning {
-                    ProgressView("Scanning your Mac for projects…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if visible.isEmpty {
-                    ContentUnavailableView(search.isEmpty ? "No projects here" : "No matches",
-                                           systemImage: search.isEmpty ? "folder" : "magnifyingglass",
-                                           description: Text(search.isEmpty ? "Try another category or add a folder to scan." : "Nothing matches “\(search)”."))
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 14)], spacing: 14) {
-                            ForEach(visible) { p in
-                                ProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
-                                    .onTapGesture(count: 2) { Actions.open(p, in: .preferred(for: p.kind)) }
-                                    .simultaneousGesture(TapGesture().onEnded { selection = p.id; showInspector = true })
-                                    .contextMenu { ProjectMenu(project: p) }
-                            }
+        HStack(spacing: 0) {
+            Sidebar(scope: $scope)
+                .frame(width: 236)
+            Rectangle().fill(Neo.ink).frame(width: 3)
+
+            VStack(spacing: 0) {
+                header
+                Rectangle().fill(Neo.ink).frame(height: 3)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        StatsRow(scope: $scope)
+                        FilterChips(scope: $scope)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(scope.title).font(Neo.display(22))
+                            Text("\(visible.count)").font(Neo.mono(14, .bold))
+                                .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
+                            Spacer()
                         }
-                        .padding(18)
+                        grid
                     }
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .padding(.horizontal, 26).padding(.top, 24).padding(.bottom, 40)
                 }
             }
-            .navigationTitle(category?.rawValue ?? "Projects")
-            .navigationSubtitle(subtitle)
-            .searchable(text: $search, placement: .toolbar, prompt: "Search name, org, branch, type…")
-            .toolbar {
-                ToolbarItemGroup {
-                    Picker("Sort", selection: $sort) {
-                        ForEach(SortOrder.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(width: 150)
-                    Button { store.scan() } label: {
-                        if store.scanning { ProgressView().controlSize(.small) } else { Label("Rescan", systemImage: "arrow.clockwise") }
-                    }
-                    .help("Rescan (⌘R)")
-                    Button { showInspector.toggle() } label: { Label("Details", systemImage: "sidebar.right") }
-                }
+            .frame(maxWidth: .infinity)
+
+            if showInspector {
+                Rectangle().fill(Neo.ink).frame(width: 3)
+                Inspector(project: selected)
+                    .frame(width: 340)
             }
-            .inspector(isPresented: $showInspector) {
-                Group {
-                    if let p = selected { ProjectDetail(project: p) }
-                    else { ContentUnavailableView("Select a project", systemImage: "cursorarrow.click.2",
-                                                  description: Text("Double-click a card to open it in its editor.")) }
-                }
-                .inspectorColumnWidth(min: 300, ideal: 330, max: 420)
-            }
+        }
+        .background(Neo.paper)
+        .foregroundStyle(Neo.ink)
+        .ignoresSafeArea()
+        .preferredColorScheme(.light)
+        .background {
+            // Keyboard shortcuts with no visible control
+            Button("Search") { searchFocused = true }.keyboardShortcut("k").hidden()
+            Button("Find") { searchFocused = true }.keyboardShortcut("f").hidden()
+            Button("Toggle Details") { showInspector.toggle() }.keyboardShortcut("i").hidden()
         }
     }
 
-    private var subtitle: String {
-        let n = visible.count
-        return "\(n) project\(n == 1 ? "" : "s")"
+    private var header: some View {
+        HStack(spacing: 16) {
+            Sticker(text: "ATLAS", fill: Neo.yellow, fg: Neo.ink, size: 22, angle: -2)
+                .padding(.leading, 4)
+
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .heavy))
+                TextField("search projects, orgs, users…", text: $search)
+                    .textFieldStyle(.plain)
+                    .font(Neo.display(16, .medium))
+                    .focused($searchFocused)
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)) }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+                Text("⌘K").font(Neo.mono(11, .bold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+            }
+            .padding(.horizontal, 14).frame(height: 44)
+            .brutal(.white, shadow: 5)
+            .frame(maxWidth: 520)
+
+            Spacer(minLength: 0)
+
+            Menu {
+                Picker("Sort", selection: $sort) {
+                    ForEach(SortOrder.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("SORT: \(sort.rawValue.uppercased())").font(Neo.mono(11, .bold))
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy))
+                }
+                .padding(.horizontal, 12).frame(height: 36)
+                .brutal(.white, shadow: 4, border: 2.5)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+
+            Button { store.scan() } label: {
+                HStack(spacing: 6) {
+                    if store.scanning { ProgressView().controlSize(.small).tint(Neo.yellow) }
+                    Text(store.scanning ? "SCANNING" : "RESCAN ↻")
+                }
+            }
+            .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.yellow, shadow: 4, shadowColor: Neo.pink, font: Neo.display(15), hPad: 16, vPad: 8))
+            .keyboardShortcut("r")
+            .help("Rescan (⌘R)")
+
+            NeoIconButton(symbol: "sidebar.right", help: "Show or hide details (⌘I)", fill: showInspector ? Neo.yellow : .white) {
+                showInspector.toggle()
+            }
+        }
+        .padding(.leading, 22).padding(.trailing, 26)
+        .padding(.top, 22).padding(.bottom, 18)
+    }
+
+    @ViewBuilder private var grid: some View {
+        if store.projects.isEmpty && store.scanning {
+            EmptyBox(title: "SCANNING YOUR MAC…", text: "Looking for Salesforce, Mac, Android and web projects.", fill: Neo.yellow)
+        } else if visible.isEmpty {
+            EmptyBox(title: search.isEmpty ? "NOTHING HERE" : "NO MATCHES",
+                     text: search.isEmpty ? "Try another category or add a folder to scan." : "Nothing matches “\(search)”.",
+                     fill: Neo.pink)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 268), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
+                ForEach(visible) { p in
+                    ProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
+                        .onTapGesture(count: 2) { Actions.open(p, in: .preferred(for: p.kind)) }
+                        .simultaneousGesture(TapGesture().onEnded { selection = p.id; showInspector = true })
+                        .contextMenu { ProjectMenu(project: p) }
+                }
+            }
+            .padding(.trailing, 8)
+        }
+    }
+}
+
+struct EmptyBox: View {
+    let title: String, text: String, fill: Color
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(Neo.display(26))
+            Text(text).font(Neo.mono(13))
+        }
+        .padding(22).frame(maxWidth: 520, alignment: .leading)
+        .brutal(fill)
+    }
+}
+
+// MARK: - Stats & filters
+
+struct StatsRow: View {
+    @EnvironmentObject var store: ProjectStore
+    @Binding var scope: Scope
+
+    var body: some View {
+        let orgs = Set(store.projects.compactMap { $0.org?.alias }).count
+        let prod = store.projects.filter { $0.org?.isSandbox == false }.count
+        let mac = store.projects.filter { $0.kind.category == .mac }
+        let installed = mac.filter { $0.installedApp != nil }.count
+
+        HStack(alignment: .top, spacing: 18) {
+            Button { scope = .category(.all) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.roots.count == 1 ? store.roots[0].path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "\(store.roots.count) folders")
+                        .font(Neo.mono(11, .bold)).foregroundStyle(Neo.yellow).lineLimit(1)
+                    Text("\(store.projects.count)").font(Neo.display(52)).foregroundStyle(.white)
+                    Text("PROJECTS FOUND").font(Neo.display(15)).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+                .brutal(Neo.ink, shadow: 6, shadowColor: Neo.blue)
+            }
+            .buttonStyle(.plain)
+            .frame(minWidth: 240, maxWidth: .infinity)
+
+            StatTile(n: orgs, label: "SF ORGS", sub: "connected projects", fill: Neo.blue) { scope = .category(.salesforce) }
+            StatTile(n: prod, label: "TOUCH PROD", sub: "deploy carefully!", fill: Neo.red) { scope = .production }
+            StatTile(n: mac.count, label: "MAC APPS", sub: "\(installed) installed", fill: Neo.violet) { scope = .category(.mac) }
+        }
+    }
+}
+
+struct StatTile: View {
+    let n: Int, label: String, sub: String, fill: Color
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(n)").font(Neo.display(40))
+                Text(label).font(Neo.display(14))
+                Text(sub).font(Neo.mono(11))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(width: 150, alignment: .topLeading)
+            .frame(minHeight: 104, alignment: .topLeading)
+            .brutal(fill)
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+struct FilterChips: View {
+    @EnvironmentObject var store: ProjectStore
+    @Binding var scope: Scope
+    var body: some View {
+        FlowLayout(spacing: 12) {
+            ForEach(Category.allCases) { c in
+                let n = store.count(c)
+                if n > 0 || c == .all {
+                    let on = scope == .category(c)
+                    Button { scope = .category(c) } label: {
+                        Text("\(c == .all ? "ALL" : c.rawValue.uppercased()) \(n)")
+                    }
+                    .buttonStyle(NeoButtonStyle(fill: on ? Neo.ink : (c == .all ? .white : c.neo), fg: on ? .white : Neo.ink,
+                                                shadow: on ? 0 : 3, font: Neo.display(14), hPad: 12, vPad: 6))
+                    .offset(x: on ? 3 : 0, y: on ? 3 : 0)
+                }
+            }
+        }
     }
 }
 
@@ -94,44 +265,54 @@ struct ContentView: View {
 
 struct Sidebar: View {
     @EnvironmentObject var store: ProjectStore
-    @Binding var category: Category?
+    @Binding var scope: Scope
 
     var body: some View {
-        List(selection: $category) {
-            Section("Library") {
-                ForEach(Category.allCases) { c in
-                    let n = store.count(c)
-                    if c == .all || n > 0 || c == .pinned {
-                        Label(c.rawValue, systemImage: c.symbol)
-                            .badge(n)
-                            .tag(c)
-                    }
-                }
-            }
-            if !orgs.isEmpty {
-                Section("Salesforce Orgs") {
-                    ForEach(orgs, id: \.alias) { org in
-                        HStack(spacing: 6) {
-                            Circle().fill(envColor(org)).frame(width: 7, height: 7)
-                            Text(org.alias).lineLimit(1)
-                            Spacer()
-                            if let e = org.envLabel { Text(e).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                section("LIBRARY") {
+                    ForEach(Category.allCases) { c in
+                        let n = store.count(c)
+                        if c == .all || c == .pinned || n > 0 {
+                            SidebarRow(label: c.rawValue, swatch: c == .all ? .white : c.neo, count: "\(n)",
+                                       selected: scope == .category(c)) { scope = .category(c) }
                         }
-                        .help(org.username ?? org.alias)
                     }
                 }
-            }
-            Section("Scanning") {
-                ForEach(store.roots, id: \.self) { root in
-                    Label(root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~").replacingOccurrences(of: "~/", with: ""), systemImage: "folder")
-                        .lineLimit(1)
-                        .contextMenu { Button("Stop Scanning This Folder") { store.removeRoot(root) } }
+                if !orgs.isEmpty {
+                    section("SALESFORCE ORGS") {
+                        ForEach(orgs, id: \.alias) { org in
+                            SidebarRow(label: org.alias, swatch: envColor(org), count: org.envLabel ?? "?",
+                                       selected: scope == .org(org.alias), round: true) { scope = .org(org.alias) }
+                                .help(org.username ?? "No sf CLI login for this alias")
+                        }
+                    }
                 }
-                Button { store.addRoot() } label: { Label("Add Folder…", systemImage: "plus") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                section("SCANNING") {
+                    ForEach(store.roots, id: \.self) { root in
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.fill").font(.system(size: 11, weight: .bold))
+                            Text(root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                                .font(Neo.mono(11.5, .bold)).lineLimit(1).truncationMode(.middle)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .contextMenu { Button("Stop Scanning This Folder") { store.removeRoot(root) } }
+                    }
+                    Button { store.addRoot() } label: { Text("+ ADD FOLDER") }
+                        .buttonStyle(NeoButtonStyle(fill: Neo.yellow, shadow: 3, font: Neo.display(13), hPad: 10, vPad: 5))
+                        .padding(.top, 4)
+                }
             }
+            .padding(.horizontal, 14).padding(.top, 48).padding(.bottom, 24)
         }
-        .listStyle(.sidebar)
+        .background(Neo.paper2)
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(Neo.mono(10.5, .bold)).tracking(1.2).opacity(0.7).padding(.leading, 8).padding(.bottom, 4)
+            content()
+        }
     }
 
     private var orgs: [OrgInfo] {
@@ -141,12 +322,35 @@ struct Sidebar: View {
     }
 }
 
-func envColor(_ org: OrgInfo) -> Color {
-    if org.isScratch { return .purple }
-    switch org.isSandbox {
-    case .some(false): return .red
-    case .some(true): return .green
-    case nil: return .gray
+struct SidebarRow: View {
+    let label: String
+    let swatch: Color
+    let count: String
+    let selected: Bool
+    var round = false
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Group {
+                    if round { Circle().fill(swatch).overlay(Circle().strokeBorder(Neo.ink, lineWidth: 2)) }
+                    else { Rectangle().fill(swatch).overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2)) }
+                }
+                .frame(width: 12, height: 12)
+                Text(label).font(Neo.display(14, selected ? .bold : .medium)).lineLimit(1)
+                Spacer(minLength: 4)
+                Text(count).font(Neo.mono(10.5, .bold)).opacity(selected ? 1 : 0.7)
+            }
+            .foregroundStyle(selected ? .white : Neo.ink)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(selected ? Neo.ink : (hover ? Color.white.opacity(0.7) : .clear))
+            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: hover && !selected ? 2 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
     }
 }
 
@@ -159,147 +363,89 @@ struct ProjectCard: View {
     let pinned: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                KindIcon(kind: project.kind, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name).font(.headline).lineLimit(1)
-                    Text(project.kind.label).font(.subheadline).foregroundStyle(project.kind.color)
-                }
-                Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(0.8).lineLimit(1)
+                Spacer()
                 Button { store.togglePin(project) } label: {
-                    Image(systemName: pinned ? "star.fill" : "star")
-                        .foregroundStyle(pinned ? .yellow : .secondary)
+                    Image(systemName: pinned ? "star.fill" : "star").font(.system(size: 13, weight: .heavy))
                 }
                 .buttonStyle(.plain)
                 .help(pinned ? "Unpin" : "Pin to top")
+                .accessibilityLabel(pinned ? "Unpin" : "Pin to top")
             }
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(project.kind.neo)
+            Rectangle().fill(Neo.ink).frame(height: 3)
 
-            Text(project.displayPath)
-                .font(.caption).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(project.name).font(Neo.display(21)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(project.displayPath).font(Neo.mono(10.5)).opacity(0.65).lineLimit(1).truncationMode(.middle)
 
-            if let org = project.org {
-                HStack(spacing: 6) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .foregroundStyle(envColor(org))
-                    if let user = org.username {
-                        Text(user).fontWeight(.medium)
-                            .lineLimit(1).truncationMode(.middle)
+                if let org = project.org {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.fill").font(.system(size: 10, weight: .heavy))
+                            .frame(width: 18, height: 18)
+                            .background(envColor(org))
+                            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+                        Text(org.username ?? "NOT LOGGED IN · \(org.alias)")
+                            .font(Neo.mono(11.5, .bold)).lineLimit(1).truncationMode(.middle)
                             .textSelection(.enabled)
-                    } else {
-                        Text("Not logged in to “\(org.alias)”").foregroundStyle(.secondary)
                     }
+                    .help(org.username.map { "Connected as \($0) (alias: \(org.alias))" } ?? "Run: sf org login web -a \"\(org.alias)\"")
                 }
-                .font(.callout)
-                .help(org.username.map { "Connected as \($0) (alias: \(org.alias))" } ?? "No sf CLI login found for alias \(org.alias)")
+
+                FlowLayout(spacing: 6) {
+                    ForEach(Array(tags.enumerated()), id: \.offset) { _, t in t }
+                }
+                .padding(.top, 2)
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 7) {
+                    Text(shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    NeoIconButton(symbol: "terminal.fill", help: "Open in Terminal") { Actions.terminal(project) }
+                    NeoIconButton(symbol: "folder.fill", help: "Show in Finder") { Actions.reveal(project) }
+                    if project.org != nil {
+                        NeoIconButton(symbol: "safari.fill", help: "Open org in browser", fill: Neo.blue) { Actions.openOrg(project) }
+                    }
+                    if project.installedApp != nil {
+                        NeoIconButton(symbol: "play.fill", help: "Launch app", fill: Neo.green) { Actions.launch(project) }
+                    }
+                    Button { Actions.open(project, in: .preferred(for: project.kind)) } label: { Text("OPEN →") }
+                        .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: .white, shadow: 2.5, shadowColor: project.kind.neo, font: Neo.display(13), hPad: 9, vPad: 5))
+                        .help("Open in \(Editor.preferred(for: project.kind).rawValue)")
+                }
             }
-
-            FlowChips(chips: chips)
-
-            Spacer(minLength: 0)
-            HStack {
-                if let d = project.modified {
-                    Text("Edited \(d.formatted(.relative(presentation: .named)))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                CardButton(symbol: "chevron.left.forwardslash.chevron.right", help: "Open in \(Editor.preferred(for: project.kind).rawValue)") {
-                    Actions.open(project, in: .preferred(for: project.kind))
-                }
-                CardButton(symbol: "terminal", help: "Open in Terminal") { Actions.terminal(project) }
-                CardButton(symbol: "folder", help: "Show in Finder") { Actions.reveal(project) }
-                if project.org != nil {
-                    CardButton(symbol: "safari", help: "Open org in browser (sf org open)") { Actions.openOrg(project) }
-                }
-                if project.installedApp != nil {
-                    CardButton(symbol: "play.fill", help: "Launch app") { Actions.launch(project) }
-                }
+            .padding(12)
+        }
+        .frame(minHeight: 232, alignment: .top)
+        .brutal(.white, shadow: selected ? 8 : 6, shadowColor: selected ? Neo.pink : Neo.ink, border: selected ? 3.5 : 3)
+        .overlay(alignment: .topTrailing) {
+            if project.org?.isSandbox == false {
+                Sticker(text: "PROD!").offset(x: 10, y: -14)
             }
         }
-        .padding(14)
-        .frame(minHeight: 150, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: selected ? 2 : 1))
-        .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
         .contentShape(Rectangle())
     }
 
-    private var chips: [Chip] {
-        var c: [Chip] = []
-        if let org = project.org {
-            if let env = org.envLabel { c.append(Chip(text: env, color: envColor(org), strong: org.isSandbox == false)) }
-            c.append(Chip(text: org.alias, symbol: "person.crop.circle", color: .secondary))
+    private var tags: [NeoTag] {
+        var t: [NeoTag] = []
+        if let org = project.org, let env = org.envLabel {
+            t.append(NeoTag(text: env.uppercased(), fill: envColor(org), fg: org.isSandbox == false ? .white : Neo.ink))
         }
-        if let s = project.stats, s.total > 0 {
-            c.append(Chip(text: "\(s.classes) Apex · \(s.lwc) LWC", color: .secondary))
-        }
-        if let api = project.apiVersion { c.append(Chip(text: "API \(api)", color: .secondary)) }
-        if project.installedApp != nil { c.append(Chip(text: "Installed", symbol: "checkmark.circle.fill", color: .green)) }
-        if let b = project.branch { c.append(Chip(text: b, symbol: "arrow.triangle.branch", color: .secondary)) }
-        c += project.tags.map { Chip(text: $0, color: .secondary) }
-        return c
+        if let alias = project.org?.alias { t.append(NeoTag(text: alias, symbol: "at")) }
+        if let s = project.stats, s.total > 0 { t.append(NeoTag(text: "\(s.classes) APEX · \(s.lwc) LWC")) }
+        if let api = project.apiVersion { t.append(NeoTag(text: "API \(api)")) }
+        if project.installedApp != nil { t.append(NeoTag(text: "INSTALLED", fill: Neo.green, symbol: "checkmark")) }
+        if let b = project.branch { t.append(NeoTag(text: b, symbol: "arrow.triangle.branch")) }
+        t += project.tags.map { NeoTag(text: $0.uppercased()) }
+        return t
     }
 }
 
-struct CardButton: View {
-    let symbol: String
-    let help: String
-    let action: () -> Void
-    @State private var hover = false
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                .frame(width: 26, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Color.primary.opacity(0.1) : .clear))
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(hover ? .primary : .secondary)
-        .onHover { hover = $0 }
-        .help(help)
-    }
-}
-
-struct KindIcon: View {
-    let kind: Kind
-    var size: CGFloat = 36
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26)
-            .fill(LinearGradient(colors: [kind.color.opacity(0.85), kind.color], startPoint: .top, endPoint: .bottom))
-            .frame(width: size, height: size)
-            .overlay(Image(systemName: kind.symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(.white))
-    }
-}
-
-struct Chip: Hashable {
-    var text: String
-    var symbol: String? = nil
-    var color: Color
-    var strong = false
-    func hash(into h: inout Hasher) { h.combine(text) }
-    static func == (a: Chip, b: Chip) -> Bool { a.text == b.text }
-}
-
-struct FlowChips: View {
-    let chips: [Chip]
-    var body: some View {
-        FlowLayout(spacing: 5) {
-            ForEach(chips, id: \.self) { chip in
-                HStack(spacing: 3) {
-                    if let s = chip.symbol { Image(systemName: s).font(.system(size: 9)) }
-                    Text(chip.text).lineLimit(1)
-                }
-                .font(.caption.weight(chip.strong ? .bold : .medium))
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(chip.strong ? Color.white : chip.color == .secondary ? Color.primary.opacity(0.75) : chip.color)
-                .background(Capsule().fill(chip.strong ? chip.color : (chip.color == .secondary ? Color.primary.opacity(0.07) : chip.color.opacity(0.14))))
-            }
-        }
-    }
-}
-
-/// Simple wrapping layout for chips.
+/// Simple wrapping layout for tags and chips.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -351,11 +497,25 @@ struct ProjectMenu: View {
     }
 }
 
-// MARK: - Inspector
+// MARK: - Inspector (right sidebar)
 
-struct ProjectDetail: View {
-    let project: Project
-    var body: some View { ScrollView { DetailContent(project: project) } }
+struct Inspector: View {
+    let project: Project?
+    var body: some View {
+        ScrollView {
+            if let project { DetailContent(project: project) }
+            else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("PICK A PROJECT").font(Neo.display(24))
+                    Text("Click a card to see its details here. Double-click to open it in its editor.").font(Neo.mono(12))
+                }
+                .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                .brutal(Neo.yellow)
+                .padding(.horizontal, 18).padding(.top, 48)
+            }
+        }
+        .background(Neo.paper2)
+    }
 }
 
 struct DetailContent: View {
@@ -363,92 +523,119 @@ struct DetailContent: View {
     let project: Project
 
     var body: some View {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    KindIcon(kind: project.kind, size: 52)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(project.name).font(.title3.bold()).lineLimit(2)
-                        Text(project.kind.label).foregroundStyle(project.kind.color).font(.subheadline.weight(.medium))
-                    }
+        VStack(alignment: .leading, spacing: 20) {
+            // Header block
+            VStack(alignment: .leading, spacing: 6) {
+                Text(project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(1)
+                Text(project.name).font(Neo.display(30)).fixedSize(horizontal: false, vertical: true)
+                Text(project.displayPath).font(Neo.mono(11)).opacity(0.75).textSelection(.enabled)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .brutal(project.kind.neo)
+            .overlay(alignment: .topTrailing) {
+                Button { store.togglePin(project) } label: {
+                    Image(systemName: store.pinned.contains(project.id) ? "star.fill" : "star").font(.system(size: 15, weight: .heavy))
                 }
+                .buttonStyle(.plain).padding(12)
+                .accessibilityLabel("Pin")
+            }
 
-                if let org = project.org, org.isSandbox == false {
-                    Label("Connected to a production org. Double-check before deploying.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.white)
-                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.gradient))
+            if let org = project.org, org.isSandbox == false {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("⚠ DEPLOYS TO PRODUCTION").font(Neo.display(17))
+                    Text("Default org is a live org. Double-check before you deploy.").font(Neo.mono(11.5))
                 }
+                .foregroundStyle(.white)
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .brutal(Neo.red)
+            }
 
-                if let s = project.stats, s.total > 0 {
-                    Section2("Metadata") {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                            Stat(value: s.classes, label: "Apex")
-                            Stat(value: s.triggers, label: "Triggers")
-                            Stat(value: s.lwc, label: "LWC")
-                            Stat(value: s.aura, label: "Aura")
-                            Stat(value: s.flows, label: "Flows")
-                            Stat(value: s.objects, label: "Objects")
-                        }
-                    }
-                }
-
-                Section2("Details") {
-                    VStack(spacing: 8) {
-                        Row("Location", project.displayPath)
-                        if let b = project.branch { Row("Git branch", b) }
-                        if let d = project.modified { Row("Last edited", d.formatted(date: .abbreviated, time: .shortened)) }
-                        if let api = project.apiVersion { Row("API version", api) }
-                        if !project.tags.isEmpty { Row("Tags", project.tags.joined(separator: ", ")) }
-                        if let app = project.installedApp { Row("Installed at", app.path) }
-                    }
-                }
-
-                if let org = project.org {
-                    Section2("Default Org") {
-                        VStack(spacing: 8) {
-                            Row("Alias", org.alias)
-                            if let e = org.envLabel { Row("Environment", e == "PROD" ? "Production" : e) }
-                            if let u = org.username { Row("Username", u) }
-                            if let i = org.instanceURL { Row("Instance", i.replacingOccurrences(of: "https://", with: "")) }
-                            if let ed = org.edition { Row("Edition", ed) }
-                        }
-                    }
-                }
-
-                Section2("Actions") {
-                    VStack(spacing: 6) {
-                        ForEach(Editor.options(for: project.kind)) { e in
-                            ActionButton(title: "Open in \(e.rawValue)", symbol: "chevron.left.forwardslash.chevron.right") { Actions.open(project, in: e) }
-                        }
-                        if project.org != nil {
-                            ActionButton(title: "Open Org in Browser", symbol: "safari") { Actions.openOrg(project) }
-                        }
-                        if project.installedApp != nil {
-                            ActionButton(title: "Launch \(project.appName ?? "App")", symbol: "play.fill") { Actions.launch(project) }
-                        }
-                        if project.hasBuildScript {
-                            ActionButton(title: "Build & Install", symbol: "hammer") { Actions.buildAndInstall(project) }
-                        }
-                        ActionButton(title: "Start Claude Code Here", symbol: "sparkles") { Actions.claude(project) }
-                        ActionButton(title: "Open in Terminal", symbol: "terminal") { Actions.terminal(project) }
-                        ActionButton(title: "Show in Finder", symbol: "folder") { Actions.reveal(project) }
-                        ActionButton(title: "Copy Path", symbol: "doc.on.doc") { Actions.copyPath(project) }
+            if let s = project.stats, s.total > 0 {
+                block("METADATA") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                        Stat(value: s.classes, label: "APEX", fill: Neo.blue)
+                        Stat(value: s.triggers, label: "TRIGGERS", fill: Neo.violet)
+                        Stat(value: s.lwc, label: "LWC", fill: Neo.yellow)
+                        Stat(value: s.aura, label: "AURA", fill: Neo.teal)
+                        Stat(value: s.flows, label: "FLOWS", fill: Neo.orange)
+                        Stat(value: s.objects, label: "OBJECTS", fill: Neo.green)
                     }
                 }
             }
-            .padding(18)
-    }
-}
 
-struct Section2<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            content
+            if let org = project.org {
+                block("CONNECTED ORG") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            Text(String((org.username ?? org.alias).prefix(1)).uppercased())
+                                .font(Neo.display(20))
+                                .frame(width: 40, height: 40)
+                                .brutal(envColor(org), shadow: 3, border: 2.5)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(org.username ?? "Not logged in").font(Neo.mono(12.5, .bold)).lineLimit(2).textSelection(.enabled)
+                                Text("alias \(org.alias)").font(Neo.mono(11)).opacity(0.7)
+                            }
+                        }
+                        if let e = org.envLabel { Row("ENVIRONMENT", e == "PROD" ? "Production" : e) }
+                        if let i = org.instanceURL { Row("INSTANCE", i.replacingOccurrences(of: "https://", with: "")) }
+                        if let ed = org.edition { Row("EDITION", ed) }
+                        if org.username == nil { Row("FIX", "sf org login web -a \"\(org.alias)\"") }
+                    }
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .brutal(.white)
+                }
+            }
+
+            block("DETAILS") {
+                VStack(alignment: .leading, spacing: 9) {
+                    if let b = project.branch { Row("GIT BRANCH", b) }
+                    if let d = project.modified { Row("LAST EDITED", d.formatted(date: .abbreviated, time: .shortened)) }
+                    if let api = project.apiVersion { Row("API VERSION", api) }
+                    if !project.tags.isEmpty { Row("TAGS", project.tags.joined(separator: ", ")) }
+                    if let app = project.installedApp { Row("INSTALLED", app.path) }
+                    Row("LOCATION", project.displayPath)
+                }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .brutal(.white)
+            }
+
+            block("ACTIONS") {
+                VStack(spacing: 11) {
+                    ForEach(Editor.options(for: project.kind)) { e in
+                        action("Open in \(e.rawValue)", "chevron.left.forwardslash.chevron.right",
+                               e == Editor.preferred(for: project.kind) ? Neo.ink : .white,
+                               e == Editor.preferred(for: project.kind) ? .white : Neo.ink) { Actions.open(project, in: e) }
+                    }
+                    if project.org != nil { action("Open Org in Browser", "safari.fill", Neo.blue) { Actions.openOrg(project) } }
+                    if project.installedApp != nil { action("Launch \(project.appName ?? "App")", "play.fill", Neo.green) { Actions.launch(project) } }
+                    if project.hasBuildScript { action("Build & Install", "hammer.fill", Neo.yellow) { Actions.buildAndInstall(project) } }
+                    action("Start Claude Code Here", "sparkles", Neo.orange) { Actions.claude(project) }
+                    action("Open in Terminal", "terminal.fill") { Actions.terminal(project) }
+                    action("Show in Finder", "folder.fill") { Actions.reveal(project) }
+                    action("Copy Path", "doc.on.doc.fill") { Actions.copyPath(project) }
+                }
+            }
         }
+        .padding(.horizontal, 18).padding(.top, 44).padding(.bottom, 30)
+    }
+
+    private func block<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(Neo.mono(10.5, .bold)).tracking(1.2).opacity(0.7)
+            content()
+        }
+    }
+
+    private func action(_ title: String, _ symbol: String, _ fill: Color = .white, _ fg: Color = Neo.ink, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 12, weight: .heavy)).frame(width: 16)
+                Text(title)
+                Spacer()
+                Text("→")
+            }
+        }
+        .buttonStyle(NeoButtonStyle(fill: fill, fg: fg, shadow: 3.5, font: Neo.display(14), hPad: 12, vPad: 8, fullWidth: true))
     }
 }
 
@@ -456,37 +643,21 @@ struct Row: View {
     let key: String, value: String
     init(_ key: String, _ value: String) { self.key = key; self.value = value }
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(key).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-            Text(value).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(key).font(Neo.mono(9.5, .bold)).tracking(0.8).opacity(0.6)
+            Text(value).font(Neo.display(13.5, .medium)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.callout)
     }
 }
 
 struct Stat: View {
-    let value: Int, label: String
+    let value: Int, label: String, fill: Color
     var body: some View {
-        VStack(spacing: 2) {
-            Text("\(value)").font(.title3.bold().monospacedDigit())
-            Text(label).font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            Text("\(value)").font(Neo.display(24)).monospacedDigit()
+            Text(label).font(Neo.mono(9, .bold))
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-    }
-}
-
-struct ActionButton: View {
-    let title: String, symbol: String, action: () -> Void
-    @State private var hover = false
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hover ? 0.10 : 0.05)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
+        .frame(maxWidth: .infinity).padding(.vertical, 9)
+        .brutal(fill, shadow: 3, border: 2.5)
     }
 }

@@ -7,6 +7,7 @@ APP=Atlas.app
 rm -rf $APP
 mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
 cp AppIcon.icns $APP/Contents/Resources/
+mkdir -p $APP/Contents/Resources/Fonts && cp Fonts/*.ttf Fonts/OFL-*.txt $APP/Contents/Resources/Fonts/
 cp .build/release/Atlas $APP/Contents/MacOS/
 cat > $APP/Contents/Info.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

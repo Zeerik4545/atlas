@@ -5,13 +5,16 @@ struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var store = ProjectStore()
 
+    init() { Neo.registerFonts() }
+
     var body: some Scene {
         WindowGroup("Atlas") {
             ContentView()
                 .environmentObject(store)
-                .frame(minWidth: 960, minHeight: 600)
+                .frame(minWidth: 1100, minHeight: 640)
         }
-        .defaultSize(width: 1280, height: 800)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1440, height: 900)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Rescan Projects") { store.scan() }.keyboardShortcut("r")
@@ -36,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // No title bar, so let people drag the window by its background.
+        DispatchQueue.main.async { NSApp.windows.forEach { $0.isMovableByWindowBackground = true } }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
