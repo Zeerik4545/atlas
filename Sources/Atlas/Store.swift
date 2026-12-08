@@ -41,6 +41,31 @@ final class ProjectStore: ObservableObject {
         }
     }
 
+    /// Browser profile last used per org alias ("Chrome/Profile 1", or "default").
+    @Published var lastProfile: [String: String] = UserDefaults.standard.dictionary(forKey: "lastProfile") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(lastProfile, forKey: "lastProfile") }
+    }
+
+    /// Logs into the org in a chosen browser profile (nil = default browser).
+    func openOrg(_ p: Project, in profile: BrowserProfile?) {
+        guard let alias = p.org?.alias else { return }
+        lastProfile[alias] = profile?.id ?? "default"
+        flash("OPENING \(alias.uppercased())\(profile.map { " IN \($0.name.uppercased())" } ?? "")…")
+        Task.detached {
+            let r = Actions.orgLoginURL(alias: alias, in: p.url)
+            await MainActor.run {
+                if let url = r.url {
+                    if let profile { BrowserProfiles.open(url, in: profile) }
+                    else if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+                } else if r.expired {
+                    self.flash("SESSION EXPIRED · run: sf org login web -a \"\(alias)\"", ok: false)
+                } else {
+                    self.flash("COULDN'T OPEN · is \(alias) logged in?", ok: false)
+                }
+            }
+        }
+    }
+
     func copyInstanceURL(_ p: Project) {
         guard let url = p.org?.instanceURL else { flash("NO INSTANCE URL · log in first", ok: false); return }
         Actions.copy(url)
@@ -57,7 +82,38 @@ final class ProjectStore: ObservableObject {
         pinned = Set(UserDefaults.standard.stringArray(forKey: "pinned") ?? [])
         let saved = UserDefaults.standard.stringArray(forKey: "roots") ?? [NSHomeDirectory()]
         roots = saved.map { URL(fileURLWithPath: $0) }
-        scan()
+        loadIndex()   // show last session's projects instantly…
+        scan()        // …then refresh them in the background
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveIndex() }
+        }
+    }
+
+    // MARK: Saved index (~/Library/Application Support/Atlas/index.json)
+
+    private struct Index: Codable { var scanned: Date; var projects: [Project] }
+
+    private static var indexURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Atlas", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("index.json")
+    }
+
+    private func loadIndex() {
+        guard let data = try? Data(contentsOf: Self.indexURL),
+              let index = try? JSONDecoder().decode(Index.self, from: data) else { return }
+        // Drop anything deleted since the last run so stale cards never flash up.
+        projects = index.projects.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        lastScan = index.scanned
+    }
+
+    /// Saves the current projects. Called after every scan and when the app quits.
+    func saveIndex() {
+        guard !projects.isEmpty, let data = try? JSONEncoder().encode(Index(scanned: lastScan ?? Date(), projects: projects)) else { return }
+        try? data.write(to: Self.indexURL, options: .atomic)
+        // Only you can read it (it lists org aliases and usernames).
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.indexURL.path)
     }
 
     func scan() {
@@ -70,6 +126,7 @@ final class ProjectStore: ObservableObject {
                 self.projects = result
                 self.scanning = false
                 self.lastScan = Date()
+                self.saveIndex()
             }
         }
     }
@@ -185,16 +242,6 @@ enum Actions {
     }
 
     static func claude(_ p: Project) { runInTerminal(p, "claude") }
-
-    static func openOrg(_ p: Project) {
-        guard let alias = p.org?.alias else { return }
-        // Runs in the background via a login shell so `sf` is on PATH.
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        task.arguments = ["-lc", "sf org open -o \"$1\"", "zsh", alias]
-        task.currentDirectoryURL = p.url
-        try? task.run()
-    }
 
     /// Runs `sf org open --url-only --json` and returns the frontdoor URL (contains a session token).
     nonisolated static func orgLoginURL(alias: String, in dir: URL) -> (url: String?, expired: Bool) {

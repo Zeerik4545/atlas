@@ -18,7 +18,7 @@ enum Category: String, CaseIterable, Identifiable {
     }
 }
 
-enum Kind: String, Hashable {
+enum Kind: String, Hashable, Codable {
     case sfdx, sfManifest, macApp, swiftPackage, xcodeMac, xcodeIOS, android, gradle, flutter,
          reactNative, next, react, electron, vite, node, python, go, rust, git
 
@@ -97,7 +97,7 @@ enum Kind: String, Hashable {
 }
 
 /// Salesforce org a project is connected to. Read from the sf CLI's local files (never tokens).
-struct OrgInfo: Hashable {
+struct OrgInfo: Hashable, Codable {
     var alias: String
     var username: String?
     var isSandbox: Bool?
@@ -112,12 +112,12 @@ struct OrgInfo: Hashable {
     }
 }
 
-struct SFStats: Hashable {
+struct SFStats: Hashable, Codable {
     var classes = 0, triggers = 0, lwc = 0, aura = 0, flows = 0, objects = 0
     var total: Int { classes + triggers + lwc + aura + flows + objects }
 }
 
-struct Project: Identifiable, Hashable {
+struct Project: Identifiable, Hashable, Codable {
     var id: String { url.path }
     let url: URL
     var name: String

@@ -457,6 +457,7 @@ struct ProjectCard: View {
     let project: Project
     let selected: Bool
     let pinned: Bool
+    @State private var picking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -510,7 +511,8 @@ struct ProjectCard: View {
                         .fixedSize()
                     NeoIconButton(symbol: "folder.fill", help: "Show in Finder") { Actions.reveal(project) }
                     if project.org != nil {
-                        NeoIconButton(symbol: "safari.fill", help: "Open org in browser", fill: Neo.blue) { Actions.openOrg(project) }
+                        NeoIconButton(symbol: "safari.fill", help: "Open org in a browser profile…", fill: Neo.blue) { picking.toggle() }
+                            .popover(isPresented: $picking, arrowEdge: .bottom) { OrgOpenPicker(project: project) { picking = false }.environmentObject(store) }
                         NeoIconButton(symbol: "link", help: "Copy org login link (paste in any browser)", fill: Neo.blue) { store.copyOrgLink(project) }
                     }
                     if project.installedApp != nil {
@@ -594,7 +596,13 @@ struct ProjectMenu: View {
         Button("Copy Path") { Actions.copyPath(project) }
         if project.org != nil {
             Divider()
-            Button("Open Org in Browser") { Actions.openOrg(project) }
+            Menu("Open Org In") {
+                ForEach(BrowserProfiles.load().profiles) { b in
+                    Button("\(b.name)\(b.email.map { " — \($0)" } ?? "") (\(b.browser.rawValue))") { store.openOrg(project, in: b) }
+                }
+                Divider()
+                Button("Default Browser") { store.openOrg(project, in: nil) }
+            }
             Button("Copy Org Login Link") { store.copyOrgLink(project) }
             Button("Copy Instance URL") { store.copyInstanceURL(project) }
         }
@@ -639,6 +647,7 @@ struct Inspector: View {
 struct DetailContent: View {
     @EnvironmentObject var store: ProjectStore
     let project: Project
+    @State private var picking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -725,7 +734,8 @@ struct DetailContent: View {
                                e == Editor.preferred(for: project.kind) ? .white : Neo.ink) { Actions.open(project, in: e) }
                     }
                     if project.org != nil {
-                        action("Open Org in Browser", "safari.fill", Neo.blue) { Actions.openOrg(project) }
+                        action("Open Org in Browser…", "safari.fill", Neo.blue) { picking.toggle() }
+                            .popover(isPresented: $picking, arrowEdge: .leading) { OrgOpenPicker(project: project) { picking = false }.environmentObject(store) }
                         action("Copy Org Login Link", "link", Neo.blue) { store.copyOrgLink(project) }
                         if project.org?.instanceURL != nil {
                             action("Copy Instance URL", "doc.on.doc.fill") { store.copyInstanceURL(project) }

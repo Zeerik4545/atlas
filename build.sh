@@ -24,7 +24,10 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict></plist>
 PLIST
-codesign --force --sign - $APP
+# Sign with an Apple Development identity when there is one, so macOS privacy permissions
+# (e.g. reading Chrome's profile list) survive rebuilds. Falls back to ad-hoc signing.
+IDENTITY=${ATLAS_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}
+codesign --force --sign "${IDENTITY:--}" $APP
 
 # Install: quit the running copy, replace /Applications copy, relaunch
 pkill -x Atlas && sleep 1 || true

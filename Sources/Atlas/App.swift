@@ -37,6 +37,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             print(String(format: "scan took %.2fs", Date().timeIntervalSince(start)))
             exit(0)
         }
+        // `Atlas --profiles <file>` writes the browser profiles Atlas can see (checks App Data access).
+        if let i = CommandLine.arguments.firstIndex(of: "--profiles"), i + 1 < CommandLine.arguments.count {
+            let r = BrowserProfiles.load()
+            let lines = r.profiles.map { "\($0.browser.rawValue)\t\($0.dir)\t\($0.name)\t\($0.email ?? "-")" } + ["blocked=\(r.blocked)"]
+            try? lines.joined(separator: "\n").write(toFile: CommandLine.arguments[i + 1], atomically: true, encoding: .utf8)
+            exit(0)
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         // No title bar, so let people drag the window by its background.
