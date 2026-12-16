@@ -1,21 +1,57 @@
+import AppKit
 import SwiftUI
 
 // Dynamic colour for the Material themes: pick a seed and the whole scheme (primary, secondary,
 // tertiary and tinted neutrals) is generated from it at Material 3 tones, light and dark.
 
 enum Seed: String, CaseIterable, Identifiable {
-    case purple, blue, teal, green, amber, rose, graphite
+    case purple, blue, teal, green, amber, rose, graphite, custom
     var id: String { rawValue }
     var name: String { rawValue.capitalized }
+    static var presets: [Seed] { allCases.filter { $0 != .custom } }
 
     /// CIELAB hue angle and primary chroma.
     var hue: Double {
         switch self {
         case .purple: 300; case .blue: 262; case .teal: 200; case .green: 140
         case .amber: 75; case .rose: 10; case .graphite: 280
+        case .custom: Seed.customLCh.h
         }
     }
-    var chroma: Double { self == .graphite ? 0 : 48 }
+    var chroma: Double {
+        switch self {
+        case .graphite: 0
+        // Near-grey picks give a monochrome scheme; anything else is lifted to a usable chroma.
+        case .custom: Seed.customLCh.c < 6 ? 0 : max(Seed.customLCh.c, 36)
+        default: 48
+        }
+    }
+
+    static let customKey = "m3SeedCustom"
+    /// The custom colour as 0xRRGGBB.
+    static var customHex: Int { UserDefaults.standard.object(forKey: customKey) as? Int ?? 0x3F8F8A }
+
+    static var customLCh: (c: Double, h: Double) {
+        let hex = customHex
+        func lin(_ v: Int) -> Double { let c = Double(v) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let r = lin(hex >> 16 & 0xFF), g = lin(hex >> 8 & 0xFF), b = lin(hex & 0xFF)
+        let X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+        let Y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
+        let Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+        func f(_ t: Double) -> Double { t > 0.008856 ? cbrt(t) : (903.3 * t + 16) / 116 }
+        let a = 500 * (f(X) - f(Y)), bb = 200 * (f(Y) - f(Z))
+        var h = atan2(bb, a) * 180 / .pi
+        if h < 0 { h += 360 }
+        return (hypot(a, bb), h)
+    }
+
+    /// Store a custom colour and switch to it.
+    static func setCustom(_ color: NSColor) {
+        guard let c = color.usingColorSpace(.sRGB) else { return }
+        let hex = Int(c.redComponent * 255) << 16 | Int(c.greenComponent * 255) << 8 | Int(c.blueComponent * 255)
+        UserDefaults.standard.set(hex, forKey: customKey)
+        select(.custom)
+    }
 
     static let key = "m3Seed"
     static var current: Seed { Seed(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .purple }
@@ -38,10 +74,10 @@ struct M3Scheme {
     private static var cache: [String: M3Scheme] = [:]
 
     static func of(_ seed: Seed, dark: Bool) -> M3Scheme {
-        let key = "\(seed.rawValue)-\(dark)"
+        let key = "\(seed.rawValue)-\(seed == .custom ? Seed.customHex : 0)-\(dark)"
         if let s = cache[key] { return s }
         let h = seed.hue, c = seed.chroma
-        let mono = seed == .graphite
+        let mono = c == 0
         func p(_ t: Double) -> Color { tone(t, c, h) }
         func s(_ t: Double) -> Color { tone(t, mono ? 0 : 16, h) }
         func t3(_ t: Double) -> Color { tone(t, mono ? 0 : 28, h + 60) }
@@ -91,8 +127,9 @@ struct SeedPicker: View {
     @AppStorage(Seed.key) private var seedRaw = Seed.purple.rawValue
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Seed.allCases) { s in
+        // Wraps onto a second line in the narrow sidebar.
+        FlowLayout(spacing: 6) {
+            ForEach(Seed.presets) { s in
                 let on = seedRaw == s.rawValue
                 let sc = M3Scheme.of(s, dark: false)
                 Button { withAnimation(M3.spring) { Seed.select(s) } } label: {
@@ -111,7 +148,58 @@ struct SeedPicker: View {
                 .help(s.name)
                 .accessibilityLabel("\(s.name) colour")
             }
+            CustomSeedButton(on: seedRaw == Seed.custom.rawValue)
         }
         .padding(.leading, 8).padding(.top, 6)
+    }
+}
+
+/// Rainbow swatch that opens the system colour panel; the scheme follows the colour live.
+struct CustomSeedButton: View {
+    let on: Bool
+    var body: some View {
+        Button { ColorPanelBridge.shared.open() } label: {
+            ZStack {
+                if on {
+                    M3Blob(lobes: 9, lobes2: 9, depth: 0.1, rotation: .pi / 9)
+                        .fill(Color(hex: UInt32(Seed.customHex)))
+                    Image(systemName: "eyedropper").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                } else {
+                    Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
+                    Image(systemName: "plus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Pick any colour")
+        .accessibilityLabel("Custom colour")
+    }
+}
+
+/// Owns the NSColorPanel target. Changes apply after a short pause so dragging around the wheel
+/// doesn't rebuild the window on every tick.
+@MainActor final class ColorPanelBridge: NSObject {
+    static let shared = ColorPanelBridge()
+    private var pending: DispatchWorkItem?
+
+    func open() {
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.setTarget(self)
+        panel.setAction(#selector(changed(_:)))
+        panel.isContinuous = true
+        panel.color = NSColor(Color(hex: UInt32(Seed.customHex)))
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFront(nil)
+    }
+
+    @objc private func changed(_ panel: NSColorPanel) {
+        let color = panel.color
+        pending?.cancel()
+        let work = DispatchWorkItem { Seed.setCustom(color) }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
     }
 }
