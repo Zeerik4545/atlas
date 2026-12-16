@@ -45,23 +45,25 @@ struct AppTheme: Identifiable, Equatable {
         teal: Color(nsColor: .systemTeal).opacity(0.5), sand: Color.white.opacity(0.18),
         displayFont: nil, monoFont: nil, radius: 14)
 
+    /// Material 3 Expressive, light: lavender canvas, near-white cards, tonal containers.
     static let material = AppTheme(
-        id: "material", name: "Material", style: .material, dark: false,
-        paper: Color(hex: 0xFEF7FF), paper2: Color(hex: 0xF3EDF7), card: Color(hex: 0xF7F2FA),
+        id: "material", name: "Material Expressive", style: .material, dark: false,
+        paper: Color(hex: 0xDED2F7), paper2: Color(hex: 0xF5EFFC), card: Color(hex: 0xFEFBFF),
         ink: Color(hex: 0x1D1B20), onInk: .white, line: Color(hex: 0xCAC4D0),
-        yellow: Color(hex: 0xFFE08A), pink: Color(hex: 0xFFD8E4), red: Color(hex: 0xFFB4AB), onRed: Color(hex: 0x410002),
-        blue: Color(hex: 0xD3E3FD), violet: Color(hex: 0xEADDFF), green: Color(hex: 0xC4EED0),
-        orange: Color(hex: 0xFFDBC8), teal: Color(hex: 0xBEEBE4), sand: Color(hex: 0xE7E0EC),
-        displayFont: nil, monoFont: nil, rounded: true, radius: 24)
+        yellow: Color(hex: 0xFFE07D), pink: Color(hex: 0xFFD8F4), red: Color(hex: 0xFFDAD6), onRed: Color(hex: 0x410002),
+        blue: Color(hex: 0xCADCFF), violet: Color(hex: 0xE3D3FF), green: Color(hex: 0xB9EEC4),
+        orange: Color(hex: 0xFFD3BD), teal: Color(hex: 0xB1EAE1), sand: Color(hex: 0xECE6F0),
+        displayFont: nil, monoFont: nil, rounded: true, radius: 28)
 
+    /// Material 3 Expressive, dark: deep surfaces, saturated containers, light primary.
     static let materialDark = AppTheme(
-        id: "materialDark", name: "Material Dark", style: .material, dark: true,
-        paper: Color(hex: 0x141218), paper2: Color(hex: 0x1D1B20), card: Color(hex: 0x24222A),
-        ink: Color(hex: 0xE6E0E9), onInk: Color(hex: 0x141218), line: Color(hex: 0x49454F),
-        yellow: Color(hex: 0x5C4A00), pink: Color(hex: 0x633B48), red: Color(hex: 0x93000A), onRed: Color(hex: 0xFFDAD6),
-        blue: Color(hex: 0x284777), violet: Color(hex: 0x4F378B), green: Color(hex: 0x1F5135),
-        orange: Color(hex: 0x6B3A1E), teal: Color(hex: 0x1F4E4A), sand: Color(hex: 0x36343B),
-        displayFont: nil, monoFont: nil, rounded: true, radius: 24)
+        id: "materialDark", name: "Material Expressive Dark", style: .material, dark: true,
+        paper: Color(hex: 0x120F1A), paper2: Color(hex: 0x1E1A26), card: Color(hex: 0x2A2533),
+        ink: Color(hex: 0xE6E0E9), onInk: Color(hex: 0x381E72), line: Color(hex: 0x49454F),
+        yellow: Color(hex: 0x5A4800), pink: Color(hex: 0x6B2C62), red: Color(hex: 0x93000A), onRed: Color(hex: 0xFFDAD6),
+        blue: Color(hex: 0x264A80), violet: Color(hex: 0x4F378B), green: Color(hex: 0x1D5530),
+        orange: Color(hex: 0x713A1A), teal: Color(hex: 0x1C504A), sand: Color(hex: 0x36343B),
+        displayFont: nil, monoFont: nil, rounded: true, radius: 28)
 
     /// 1930s rubber-hose cartoon: sepia film, hand-inked outlines, faded watercolour fills.
     static let vintage = AppTheme(
