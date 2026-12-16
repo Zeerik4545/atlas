@@ -106,6 +106,7 @@ struct TitleCard: View {
 /// Window root: the app plus the vintage theme's iris wipe and launch title card.
 struct ThemedRoot: View {
     @AppStorage(Themes.defaultsKey) private var themeID = AppTheme.neo.id
+    @AppStorage(Seed.key) private var seed = Seed.purple.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var iris: CGFloat = 1
     @State private var irisOn = false
@@ -113,7 +114,7 @@ struct ThemedRoot: View {
 
     var body: some View {
         ZStack {
-            ContentView().id(themeID)   // redraw everything when the theme changes
+            ContentView().id(themeID + seed)   // redraw everything when the theme changes
             if irisOn { IrisReveal(progress: iris) }
             if titleCard && !reduceMotion { TitleCard().transition(.opacity) }
         }
