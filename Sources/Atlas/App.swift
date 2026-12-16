@@ -4,12 +4,13 @@ import SwiftUI
 struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var store = ProjectStore()
+    @AppStorage(Themes.defaultsKey) private var themeID = AppTheme.neo.id
 
     init() { Neo.registerFonts() }
 
     var body: some Scene {
         WindowGroup("Atlas") {
-            ContentView()
+            ThemedRoot()
                 .environmentObject(store)
                 .frame(minWidth: 640, minHeight: 560)
         }
@@ -19,6 +20,12 @@ struct AtlasApp: App {
             CommandGroup(after: .newItem) {
                 Button("Rescan Projects") { store.scan() }.keyboardShortcut("r")
                 Button("Add Folder to Scan…") { store.addRoot() }.keyboardShortcut("o")
+            }
+            CommandMenu("Theme") {
+                ForEach(Array(Themes.all.enumerated()), id: \.element.id) { i, t in
+                    Button((themeID == t.id ? "✓ " : "") + t.name) { Themes.select(t) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
+                }
             }
         }
     }

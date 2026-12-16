@@ -9,6 +9,7 @@ A neo-brutalist macOS app that finds every coding project on your Mac and shows 
 - **Mac apps** show whether they're installed, and can be launched or rebuilt with `./build.sh`.
 - **Filters**: by type, by org, or only projects pointed at production.
 - **Actions**: open in VS Code, Antigravity or Android Studio, open the org in a chosen Chrome or Brave profile (or copy a login link), start Claude Code, open Terminal or Finder, copy the path.
+- **Themes**: Neo Brutal, Liquid Glass (native glass, dark), Material, Material Dark and Vintage Cartoon (1930s film look) — sidebar › THEME, or ⌥⌘1–5.
 - **Responsive layout**: the sidebar auto-hides and the details panel floats over the cards in narrow windows.
 
 ## Build
@@ -25,4 +26,4 @@ Shortcuts: ⌘K / ⌘F search, ⌘R rescan, ⌘0 sidebar, ⌘I details, ⌘O add
 
 ## Fonts
 
-Bundles [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk) and [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono), both under the SIL Open Font License 1.1 (see `Fonts/OFL-*.txt`).
+Bundles Space Grotesk, JetBrains Mono, Old Standard TT and Courier Prime (SIL Open Font License 1.1, see `Fonts/OFL-*.txt`) and Ultra (Apache License 2.0, see `Fonts/LICENSE-Ultra.txt`).

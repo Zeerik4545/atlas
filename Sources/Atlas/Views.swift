@@ -79,7 +79,7 @@ struct ContentView: View {
                     Sidebar(scope: $scope)
                         .frame(width: LayoutMode.sidebarW)
                         .transition(.move(edge: .leading))
-                    Rectangle().fill(Neo.ink).frame(width: 3)
+                    Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(width: Neo.rule)
                 }
 
                 ZStack(alignment: .trailing) {
@@ -91,11 +91,12 @@ struct ContentView: View {
                             .onTapGesture { withAnimation(.snappy) { showInspector = false } }
                             .transition(.opacity)
                         HStack(spacing: 0) {
-                            Rectangle().fill(Neo.ink).frame(width: 3)
+                            Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(width: Neo.rule)
                             Inspector(project: selected, onClose: { withAnimation(.snappy) { showInspector = false } })
                                 .frame(width: min(LayoutMode.inspectorW, mainW - 40))
                         }
-                        .background(Rectangle().fill(Neo.ink).offset(x: -6))
+                        .background(Rectangle().fill(Neo.isBrutal ? Neo.ink : .clear).offset(x: -6))
+                        .shadow(color: .black.opacity(Neo.isBrutal ? 0 : 0.3), radius: 20)
                         .transition(.move(edge: .trailing))
                     }
                 }
@@ -103,7 +104,7 @@ struct ContentView: View {
                 .clipped()
 
                 if showInspector && docked {
-                    Rectangle().fill(Neo.ink).frame(width: 3)
+                    Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(width: Neo.rule)
                     Inspector(project: selected, onClose: nil)
                         .frame(width: LayoutMode.inspectorW)
                         .transition(.move(edge: .trailing))
@@ -123,32 +124,36 @@ struct ContentView: View {
             if let t = store.toast {
                 Text(t.text)
                     .font(Neo.display(15))
-                    .foregroundStyle(t.ok ? Neo.ink : .white)
+                    .foregroundStyle(t.ok ? Neo.ink : Neo.onRed)
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .brutal(t.ok ? Neo.green : Neo.red, shadow: 5)
-                    .rotationEffect(.degrees(-1.5))
+                    .modifier(ChromeSurface(fill: t.ok ? Neo.green : Neo.red))
+                    .rotationEffect(.degrees(Neo.tilt(-1.5)))
                     .padding(.bottom, 28)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(Neo.paper)
+        .background(ThemeBackground())
         .foregroundStyle(Neo.ink)
         .ignoresSafeArea()
-        .preferredColorScheme(.light)
+        .preferredColorScheme(Themes.current.dark ? .dark : .light)
     }
 
     private func mainColumn(width: CGFloat, sidebar: Bool) -> some View {
         VStack(spacing: 0) {
             header(width: width, sidebar: sidebar)
-            Rectangle().fill(Neo.ink).frame(height: 3)
+            Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(height: Neo.rule)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     StatsRow(scope: $scope, width: width - (width < 600 ? 32 : 52))
                     FilterChips(scope: $scope)
                     HStack(alignment: .firstTextBaseline) {
-                        Text(scope.title).font(Neo.display(22)).lineLimit(1).minimumScaleFactor(0.7)
-                        Text("\(visible.count)").font(Neo.mono(14, .bold))
-                            .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
+                        Text(Neo.caps(scope.title)).font(Neo.display(Neo.isApple ? 20 : 22)).lineLimit(1).minimumScaleFactor(0.7)
+                        if Neo.isApple {
+                            Text("\(visible.count)").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
+                        } else {
+                            Text("\(visible.count)").font(Neo.mono(14, .bold))
+                                .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
+                        }
                         Spacer()
                     }
                     grid
@@ -161,12 +166,15 @@ struct ContentView: View {
     private func header(width: CGFloat, sidebar: Bool) -> some View {
         let compact = width < 880
         return HStack(spacing: compact ? 10 : 16) {
-            NeoIconButton(symbol: "sidebar.left", help: "Show or hide sidebar (⌘0)", fill: sidebar ? Neo.yellow : .white) {
+            NeoIconButton(symbol: "sidebar.left", help: "Show or hide sidebar (⌘0)", fill: sidebar ? Neo.yellow : Neo.card) {
                 withAnimation(.snappy) { sidebarOverride = !sidebar }
             }
             if !compact {
-                Sticker(text: "ATLAS", fill: Neo.yellow, fg: Neo.ink, size: 22, angle: -2)
-                    .fixedSize()
+                Group {
+                    if Neo.isApple { Text("Atlas").font(.system(size: 20, weight: .bold)) }
+                    else { Sticker(text: "ATLAS", fill: Neo.yellow, fg: Neo.ink, size: 22, angle: -2) }
+                }
+                .fixedSize()
             }
 
             HStack(spacing: 10) {
@@ -182,12 +190,13 @@ struct ContentView: View {
                 if !compact {
                     Text("⌘K").font(Neo.mono(11, .bold))
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+                        .clipShape(Neo.shape(0.3))
+                        .overlay(Neo.shape(0.3).strokeBorder(Neo.isBrutal ? Neo.ink : Neo.line, lineWidth: Neo.lineW(2)))
                 }
             }
             .padding(.horizontal, 14).frame(height: 44)
             .frame(minWidth: 120, maxWidth: 520)
-            .brutal(.white, shadow: 5)
+            .modifier(ChromeSurface())
             .layoutPriority(1)
 
             Spacer(minLength: 0)
@@ -199,10 +208,10 @@ struct ContentView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.up.arrow.down").font(.system(size: 11, weight: .heavy))
-                    if !compact { Text(sort.rawValue.uppercased()).font(Neo.mono(11, .bold)) }
+                    if !compact { Text(Neo.isApple ? sort.rawValue : sort.rawValue.uppercased()).font(Neo.mono(11, .bold)) }
                 }
             }
-            .buttonStyle(NeoButtonStyle(fill: .white, shadow: 4, hPad: compact ? 9 : 11, vPad: 9))
+            .buttonStyle(NeoButtonStyle(fill: Neo.card, shadow: 4, hPad: compact ? 9 : 11, vPad: 9))
             .fixedSize()
             .help("Sort: \(sort.rawValue) (click to change)")
             .contextMenu {
@@ -214,17 +223,17 @@ struct ContentView: View {
 
             Button { store.scan() } label: {
                 HStack(spacing: 6) {
-                    if store.scanning { ProgressView().controlSize(.small).tint(Neo.yellow) }
+                    if store.scanning { ProgressView().controlSize(.small).tint(Neo.isBrutal ? Neo.yellow : Neo.onInk) }
                     if compact { if !store.scanning { Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .heavy)) } }
                     else { Text(store.scanning ? "SCANNING" : "RESCAN ↻") }
                 }
             }
-            .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.yellow, shadow: 4, shadowColor: Neo.pink, font: Neo.display(15), hPad: compact ? 11 : 16, vPad: 8))
+            .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.isBrutal ? Neo.yellow : Neo.onInk, shadow: 4, shadowColor: Neo.isBrutal ? Neo.pink : Neo.ink, font: Neo.display(15), hPad: compact ? 11 : 16, vPad: 8))
             .keyboardShortcut("r")
             .help("Rescan (⌘R)")
             .fixedSize()
 
-            NeoIconButton(symbol: "sidebar.right", help: "Show or hide details (⌘I)", fill: showInspector ? Neo.yellow : .white) {
+            NeoIconButton(symbol: "sidebar.right", help: "Show or hide details (⌘I)", fill: showInspector ? Neo.yellow : Neo.card) {
                 withAnimation(.snappy) { showInspector.toggle() }
             }
         }
@@ -258,7 +267,7 @@ struct EmptyBox: View {
     let title: String, text: String, fill: Color
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(Neo.display(26))
+            Text(Neo.caps(title)).font(Neo.display(Neo.isApple ? 20 : 26))
             Text(text).font(Neo.mono(13))
         }
         .padding(22).frame(maxWidth: 520, alignment: .leading)
@@ -279,17 +288,23 @@ struct StatsRow: View {
         let prod = store.projects.filter { $0.org?.isSandbox == false }.count
         let mac = store.projects.filter { $0.kind.category == .mac }
         let installed = mac.filter { $0.installedApp != nil }.count
+        // Hero tile: solid ink, except on glass where a frosted pane reads better than a white slab.
+        let heroFill = Neo.style == .glass ? Neo.card : Neo.ink
+        let heroText = Neo.style == .glass ? Neo.ink : Neo.onInk
 
+        if Neo.isApple {
+            return AnyView(appleStats(orgs: orgs, prod: prod, mac: mac.count, installed: installed))
+        }
         let big = Button { scope = .category(.all) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(store.roots.count == 1 ? store.roots[0].path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "\(store.roots.count) folders")
-                    .font(Neo.mono(11, .bold)).foregroundStyle(Neo.yellow).lineLimit(1)
-                Text("\(store.projects.count)").font(Neo.display(52)).foregroundStyle(.white)
-                Text("PROJECTS FOUND").font(Neo.display(15)).foregroundStyle(.white).lineLimit(1)
+                    .font(Neo.mono(11, .bold)).foregroundStyle(Neo.isBrutal ? Neo.yellow : heroText.opacity(0.7)).lineLimit(1)
+                Text("\(store.projects.count)").font(Neo.display(52)).foregroundStyle(heroText)
+                Text("PROJECTS FOUND").font(Neo.display(15)).foregroundStyle(heroText).lineLimit(1)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-            .brutal(Neo.ink, shadow: 6, shadowColor: Neo.blue)
+            .brutal(heroFill, shadow: 6, shadowColor: Neo.isBrutal ? Neo.blue : Neo.ink)
         }
         .buttonStyle(.plain)
 
@@ -299,22 +314,58 @@ struct StatsRow: View {
             StatTile(n: mac.count, label: "MAC APPS", sub: "\(installed) installed", fill: Neo.violet) { scope = .category(.mac) }
         }
 
-        if width >= 820 {
-            HStack(alignment: .top, spacing: 18) {
-                big.frame(minWidth: 220, maxWidth: .infinity).layoutPriority(1)
-                tiles
+        return AnyView(Group {
+            if width >= 820 {
+                HStack(alignment: .top, spacing: 18) {
+                    big.frame(minWidth: 220, maxWidth: .infinity).layoutPriority(1)
+                    tiles
+                }
+            } else if width >= 520 {
+                VStack(alignment: .leading, spacing: 18) {
+                    big
+                    HStack(alignment: .top, spacing: 18) { tiles }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 18) {
+                    big
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)], spacing: 18) { tiles }
+                }
             }
-        } else if width >= 520 {
-            VStack(alignment: .leading, spacing: 18) {
-                big
-                HStack(alignment: .top, spacing: 18) { tiles }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 18) {
-                big
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)], spacing: 18) { tiles }
-            }
+        })
+    }
+
+    /// Smart-list tiles like Reminders: icon top-left, count top-right, label below.
+    private func appleStats(orgs: Int, prod: Int, mac: Int, installed: Int) -> some View {
+        let cols = width >= 820 ? 4 : 2
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols), spacing: 12) {
+            AppleTile(symbol: "folder.fill", color: Color(nsColor: .systemGray), n: store.projects.count, label: "All Projects") { scope = .category(.all) }
+            AppleTile(symbol: "cloud.fill", color: Color(nsColor: .systemBlue), n: orgs, label: "Salesforce Orgs") { scope = .category(.salesforce) }
+            AppleTile(symbol: "exclamationmark.triangle.fill", color: Color(nsColor: .systemRed), n: prod, label: "Production") { scope = .production }
+            AppleTile(symbol: "macwindow", color: Color(nsColor: .systemPurple), n: mac, label: "Mac Apps · \(installed) installed") { scope = .category(.mac) }
         }
+    }
+}
+
+struct AppleTile: View {
+    let symbol: String, color: Color, n: Int, label: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 30, height: 30).background(color.gradient, in: Circle())
+                    Spacer()
+                    Text("\(n)").font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
+                }
+                Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Neo.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -346,11 +397,11 @@ struct FilterChips: View {
                 if n > 0 || c == .all {
                     let on = scope == .category(c)
                     Button { scope = .category(c) } label: {
-                        Text("\(c == .all ? "ALL" : c.rawValue.uppercased()) \(n)")
+                        Text(Neo.isApple ? "\(c == .all ? "All" : c.rawValue)  \(n)" : "\(c == .all ? "ALL" : c.rawValue.uppercased()) \(n)")
                     }
-                    .buttonStyle(NeoButtonStyle(fill: on ? Neo.ink : (c == .all ? .white : c.neo), fg: on ? .white : Neo.ink,
+                    .buttonStyle(NeoButtonStyle(fill: on ? Neo.ink : (c == .all || Neo.isApple ? Neo.card : c.neo), fg: on ? Neo.onInk : Neo.ink,
                                                 shadow: on ? 0 : 3, font: Neo.display(14), hPad: 12, vPad: 6))
-                    .offset(x: on ? 3 : 0, y: on ? 3 : 0)
+                    .offset(x: on && Neo.isBrutal ? 3 : 0, y: on && Neo.isBrutal ? 3 : 0)
                 }
             }
         }
@@ -370,7 +421,7 @@ struct Sidebar: View {
                     ForEach(Category.allCases) { c in
                         let n = store.count(c)
                         if c == .all || c == .pinned || n > 0 {
-                            SidebarRow(label: c.rawValue, swatch: c == .all ? .white : c.neo, count: "\(n)",
+                            SidebarRow(label: c.rawValue, swatch: c == .all ? Neo.card : c.neo, count: "\(n)",
                                        selected: scope == .category(c)) { scope = .category(c) }
                         }
                     }
@@ -398,15 +449,16 @@ struct Sidebar: View {
                         .buttonStyle(NeoButtonStyle(fill: Neo.yellow, shadow: 3, font: Neo.display(13), hPad: 10, vPad: 5))
                         .padding(.top, 4)
                 }
+                section("THEME") { ThemePicker() }
             }
             .padding(.horizontal, 14).padding(.top, 48).padding(.bottom, 24)
         }
-        .background(Neo.paper2)
+        .modifier(PaneBackground())
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(Neo.mono(10.5, .bold)).tracking(1.2).opacity(0.7).padding(.leading, 8).padding(.bottom, 4)
+            Text(Neo.caps(title)).font(Neo.mono(10.5, .bold)).tracking(Neo.track(1.2)).opacity(0.7).padding(.leading, 8).padding(.bottom, 4)
             content()
         }
     }
@@ -431,7 +483,7 @@ struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Group {
-                    if round { Circle().fill(swatch).overlay(Circle().strokeBorder(Neo.ink, lineWidth: 2)) }
+                    if round || !Neo.isBrutal { Circle().fill(swatch).overlay(Circle().strokeBorder(Neo.isBrutal ? Neo.ink : Neo.line, lineWidth: Neo.isBrutal ? 2 : 1)) }
                     else { Rectangle().fill(swatch).overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2)) }
                 }
                 .frame(width: 12, height: 12)
@@ -439,10 +491,11 @@ struct SidebarRow: View {
                 Spacer(minLength: 4)
                 Text(count).font(Neo.mono(10.5, .bold)).opacity(selected ? 1 : 0.7)
             }
-            .foregroundStyle(selected ? .white : Neo.ink)
+            .foregroundStyle(selected && Neo.isBrutal ? Neo.onInk : Neo.ink)
             .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(selected ? Neo.ink : (hover ? Color.white.opacity(0.7) : .clear))
-            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: hover && !selected ? 2 : 0))
+            .background(selected ? Neo.ink.opacity(Neo.isBrutal ? 1 : 0.14) : (hover ? (Neo.isBrutal ? Color.white.opacity(0.7) : Neo.ink.opacity(0.07)) : .clear))
+            .clipShape(Neo.shape(0.5))
+            .overlay(Neo.shape(0.5).strokeBorder(Neo.ink, lineWidth: hover && !selected && Neo.isBrutal ? 2 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -461,30 +514,44 @@ struct ProjectCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(0.8).lineLimit(1)
-                Spacer()
-                Button { store.togglePin(project) } label: {
-                    Image(systemName: pinned ? "star.fill" : "star").font(.system(size: 13, weight: .heavy))
+            if Neo.isApple {
+                // Apple style: icon tile + quiet type label, no colour band.
+                HStack(spacing: 8) {
+                    IconTile(symbol: project.kind.symbol, color: project.kind.apple)
+                    Text(project.kind.label).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    if let org = project.org, let env = org.envLabel {
+                        Text(env == "PROD" ? "Production" : env)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(org.isSandbox == false ? Color(nsColor: .systemRed) : .secondary)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background((org.isSandbox == false ? Color(nsColor: .systemRed) : Color.white).opacity(0.12), in: Capsule())
+                    }
+                    Spacer()
+                    pinButton.foregroundStyle(pinned ? Color(nsColor: .systemYellow) : .secondary)
                 }
-                .buttonStyle(.plain)
-                .help(pinned ? "Unpin" : "Pin to top")
-                .accessibilityLabel(pinned ? "Unpin" : "Pin to top")
+                .padding(.horizontal, 12).padding(.top, 12)
+            } else {
+                HStack {
+                    Text(project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(0.8).lineLimit(1)
+                    Spacer()
+                    pinButton
+                }
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(project.kind.neo)
+                Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(height: Neo.rule)
             }
-            .padding(.horizontal, 12).frame(height: 30)
-            .background(project.kind.neo)
-            Rectangle().fill(Neo.ink).frame(height: 3)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(project.name).font(Neo.display(21)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text(project.displayPath).font(Neo.mono(10.5)).opacity(0.65).lineLimit(1).truncationMode(.middle)
+                Text(project.displayPath).font(Neo.mono(10.5)).foregroundStyle(Neo.isApple ? AnyShapeStyle(.secondary) : AnyShapeStyle(Neo.ink.opacity(0.65))).lineLimit(1).truncationMode(.middle)
 
                 if let org = project.org {
                     HStack(spacing: 6) {
                         Image(systemName: "person.fill").font(.system(size: 10, weight: .heavy))
                             .frame(width: 18, height: 18)
                             .background(envColor(org))
-                            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+                            .clipShape(Neo.shape(0.3))
+                        .overlay(Neo.shape(0.3).strokeBorder(Neo.isBrutal ? Neo.ink : Neo.line, lineWidth: Neo.lineW(2)))
                         Text(org.username ?? "NOT LOGGED IN · \(org.alias)")
                             .font(Neo.mono(11.5, .bold)).lineLimit(1).truncationMode(.middle)
                             .textSelection(.enabled)
@@ -502,7 +569,7 @@ struct ProjectCard: View {
                 HStack(spacing: 7) {
                     HStack(spacing: 3) {
                         Image(systemName: "clock.fill").font(.system(size: 9, weight: .bold))
-                        Text(shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
+                        Text(Neo.isApple ? shortAgo(project.modified).lowercased() : shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
                     }
                     .help(project.modified.map { "Edited " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
                     .fixedSize()
@@ -518,17 +585,17 @@ struct ProjectCard: View {
                     if project.installedApp != nil {
                         NeoIconButton(symbol: "play.fill", help: "Launch app", fill: Neo.green) { Actions.launch(project) }
                     }
-                    Button { Actions.open(project, in: .preferred(for: project.kind)) } label: { Text("OPEN →") }
-                        .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: .white, shadow: 2.5, shadowColor: project.kind.neo, font: Neo.display(13), hPad: 9, vPad: 5))
+                    Button { Actions.open(project, in: .preferred(for: project.kind)) } label: { Text(Neo.isApple ? "Open" : "OPEN →") }
+                        .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.onInk, shadow: 2.5, shadowColor: project.kind.neo, font: Neo.display(13), hPad: 9, vPad: 5))
                         .help("Open in \(Editor.preferred(for: project.kind).rawValue)")
                 }
             }
             .padding(12)
         }
         .frame(minHeight: 232, alignment: .top)
-        .brutal(.white, shadow: selected ? 8 : 6, shadowColor: selected ? Neo.pink : Neo.ink, border: selected ? 3.5 : 3)
+        .brutal(Neo.card, shadow: selected ? 8 : 6, shadowColor: selected ? Neo.pink : Neo.ink, border: selected ? 3.5 : 3)
         .overlay(alignment: .topTrailing) {
-            if let org = project.org {
+            if let org = project.org, !Neo.isApple {
                 if org.isScratch {
                     Sticker(text: "SCRATCH", fill: Neo.violet, fg: Neo.ink, angle: -5).offset(x: 10, y: -14)
                 } else if org.isSandbox == false {
@@ -541,10 +608,19 @@ struct ProjectCard: View {
         .contentShape(Rectangle())
     }
 
+    private var pinButton: some View {
+        Button { store.togglePin(project) } label: {
+            Image(systemName: pinned ? "star.fill" : "star").font(.system(size: 13, weight: Neo.isApple ? .medium : .heavy))
+        }
+        .buttonStyle(.plain)
+        .help(pinned ? "Unpin" : "Pin to top")
+        .accessibilityLabel(pinned ? "Unpin" : "Pin to top")
+    }
+
     private var tags: [NeoTag] {
         var t: [NeoTag] = []
-        if let org = project.org, let env = org.envLabel {
-            t.append(NeoTag(text: env.uppercased(), fill: envColor(org), fg: org.isSandbox == false ? .white : Neo.ink))
+        if let org = project.org, let env = org.envLabel, !Neo.isApple {
+            t.append(NeoTag(text: env.uppercased(), fill: envColor(org), fg: org.isSandbox == false ? Neo.onRed : Neo.ink))
         }
         if let alias = project.org?.alias { t.append(NeoTag(text: alias, symbol: "at")) }
         if let s = project.stats, s.total > 0 { t.append(NeoTag(text: "\(s.classes) APEX · \(s.lwc) LWC")) }
@@ -624,6 +700,16 @@ struct Inspector: View {
     var body: some View {
         ScrollView {
             if let project { DetailContent(project: project) }
+            else if Neo.isApple {
+                // Like ContentUnavailableView: centred symbol and quiet text.
+                VStack(spacing: 8) {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 34, weight: .light)).foregroundStyle(.tertiary)
+                    Text("No Selection").font(.system(size: 17, weight: .semibold))
+                    Text("Click a project to see its details. Double-click to open it.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 30).padding(.top, 220).frame(maxWidth: .infinity)
+            }
             else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("PICK A PROJECT").font(Neo.display(24))
@@ -634,10 +720,10 @@ struct Inspector: View {
                 .padding(.horizontal, 18).padding(.top, 48)
             }
         }
-        .background(Neo.paper2)
+        .modifier(PaneBackground())
         .overlay(alignment: .topLeading) {
             if let onClose {
-                NeoIconButton(symbol: "xmark", help: "Close details", fill: .white, action: onClose)
+                NeoIconButton(symbol: "xmark", help: "Close details", fill: Neo.card, action: onClose)
                     .padding(.leading, 18).padding(.top, 10)
             }
         }
@@ -653,7 +739,7 @@ struct DetailContent: View {
         VStack(alignment: .leading, spacing: 20) {
             // Header block
             VStack(alignment: .leading, spacing: 6) {
-                Text(project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(1)
+                Text(Neo.isApple ? project.kind.label : project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(Neo.track(1))
                 Text(project.name).font(Neo.display(30)).fixedSize(horizontal: false, vertical: true)
                 Text(project.displayPath).font(Neo.mono(11)).opacity(0.75).textSelection(.enabled)
             }
@@ -669,10 +755,10 @@ struct DetailContent: View {
 
             if let org = project.org, org.isSandbox == false {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("⚠ DEPLOYS TO PRODUCTION").font(Neo.display(17))
+                    Text(Neo.isApple ? "Deploys to production" : "⚠ DEPLOYS TO PRODUCTION").font(Neo.display(17))
                     Text("Default org is a live org. Double-check before you deploy.").font(Neo.mono(11.5))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Neo.onRed)
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .brutal(Neo.red)
             }
@@ -709,7 +795,7 @@ struct DetailContent: View {
                         if org.username == nil { Row("FIX", "sf org login web -a \"\(org.alias)\"") }
                     }
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .brutal(.white)
+                    .brutal(Neo.card)
                 }
             }
 
@@ -723,15 +809,15 @@ struct DetailContent: View {
                     Row("LOCATION", project.displayPath)
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .brutal(.white)
+                .brutal(Neo.card)
             }
 
             block("ACTIONS") {
                 VStack(spacing: 11) {
                     ForEach(Editor.options(for: project.kind)) { e in
                         action("Open in \(e.rawValue)", "chevron.left.forwardslash.chevron.right",
-                               e == Editor.preferred(for: project.kind) ? Neo.ink : .white,
-                               e == Editor.preferred(for: project.kind) ? .white : Neo.ink) { Actions.open(project, in: e) }
+                               e == Editor.preferred(for: project.kind) ? Neo.ink : Neo.card,
+                               e == Editor.preferred(for: project.kind) ? Neo.onInk : Neo.ink) { Actions.open(project, in: e) }
                     }
                     if project.org != nil {
                         action("Open Org in Browser…", "safari.fill", Neo.blue) { picking.toggle() }
@@ -755,12 +841,12 @@ struct DetailContent: View {
 
     private func block<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(Neo.mono(10.5, .bold)).tracking(1.2).opacity(0.7)
+            Text(Neo.caps(title)).font(Neo.mono(10.5, .bold)).tracking(Neo.track(1.2)).opacity(0.7)
             content()
         }
     }
 
-    private func action(_ title: String, _ symbol: String, _ fill: Color = .white, _ fg: Color = Neo.ink, _ run: @escaping () -> Void) -> some View {
+    private func action(_ title: String, _ symbol: String, _ fill: Color = Neo.card, _ fg: Color = Neo.ink, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 12, weight: .heavy)).frame(width: 16)
@@ -778,7 +864,7 @@ struct Row: View {
     init(_ key: String, _ value: String) { self.key = key; self.value = value }
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(key).font(Neo.mono(9.5, .bold)).tracking(0.8).opacity(0.6)
+            Text(Neo.caps(key)).font(Neo.mono(9.5, .bold)).tracking(Neo.track(0.8)).opacity(0.6)
             Text(value).font(Neo.display(13.5, .medium)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -2,27 +2,71 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// Neo-brutalist design tokens: cream paper, black ink, flat bright blocks, hard offset shadows.
+/// Design tokens. Every view reads colours, fonts and shapes from here, and they all come from the
+/// active `AppTheme`, so switching theme restyles the whole app.
 enum Neo {
-    static let paper = Color(hex: 0xF3EDE2)
-    static let paper2 = Color(hex: 0xEAE1D0)
-    static let ink = Color(hex: 0x111111)
-    static let card = Color.white
-    static let yellow = Color(hex: 0xFFD23F)
-    static let pink = Color(hex: 0xFF5C8A)
-    static let red = Color(hex: 0xFF4D4D)
-    static let blue = Color(hex: 0x5B8CFF)
-    static let violet = Color(hex: 0xB99CFF)
-    static let green = Color(hex: 0x5EE6A0)
-    static let orange = Color(hex: 0xFF9A62)
-    static let teal = Color(hex: 0x4FD1C5)
-    static let sand = Color(hex: 0xD9CFBD)
+    static var t: AppTheme { Themes.current }
+    static var style: ThemeStyle { t.style }
+    static var isBrutal: Bool { t.style == .brutal }
+    /// Liquid Glass follows Apple's own app conventions (title case, SF Pro, glass only on controls).
+    static var isApple: Bool { t.style == .glass }
+    /// 1930s cartoon: wobbly ink, sepia film, bouncy presses.
+    static var isVintage: Bool { t.style == .vintage }
+
+    /// Brutal and Material keep shouty labels; the Apple theme uses sentence case.
+    static func caps(_ s: String) -> String {
+        // Only rewrite shouty labels; leave names like an org alias or git branch as typed.
+        guard isApple, s == s.uppercased(), s.contains(where: \.isLetter) else { return s }
+        let fixes = ["sf": "SF", "lwc": "LWC", "api": "API", "prod": "Production", "prod!": "Production", "apex": "Apex",
+                     "dx": "DX", "ios": "iOS", "(swiftpm)": "(SwiftPM)", "orgs": "orgs", "mac": "Mac", "salesforce": "Salesforce",
+                     "web": "Web", "node": "Node", "python": "Python", "swift": "Swift", "org": "Org", "kotlin": "Kotlin"]
+        let words = s.lowercased().split(separator: " ", omittingEmptySubsequences: false).map { w -> String in
+            fixes[String(w)] ?? String(w)
+        }
+        var out = words.joined(separator: " ")
+        if let f = out.first { out = f.uppercased() + out.dropFirst() }
+        return out
+    }
+    /// Letter spacing for small labels: wide in the loud themes, none in the Apple one.
+    static func track(_ v: CGFloat) -> CGFloat { isApple ? 0 : v }
+
+    static var paper: Color { t.paper }
+    static var paper2: Color { t.paper2 }
+    static var ink: Color { t.ink }
+    static var onInk: Color { t.onInk }
+    static var card: Color { t.card }
+    static var line: Color { t.line }
+    static var yellow: Color { t.yellow }
+    static var pink: Color { t.pink }
+    static var red: Color { t.red }
+    static var onRed: Color { t.onRed }
+    static var blue: Color { t.blue }
+    static var violet: Color { t.violet }
+    static var green: Color { t.green }
+    static var orange: Color { t.orange }
+    static var teal: Color { t.teal }
+    static var sand: Color { t.sand }
+
+    /// Divider thickness between panes and under card bands.
+    static var rule: CGFloat { isBrutal ? 3 : (isApple ? 0 : 1) }
+    /// Outline width: brutal keeps the requested weight, glass uses a hairline, material none.
+    static func lineW(_ w: CGFloat) -> CGFloat {
+        switch t.style { case .brutal, .vintage: w; case .glass: w > 0 ? 1 : 0; case .material: 0 }
+    }
+    /// Only neo-brutalism tilts its stickers.
+    static func tilt(_ deg: Double) -> Double { isBrutal || isVintage ? deg : 0 }
+    static func shape(_ scale: CGFloat = 1) -> RoundedRectangle { RoundedRectangle(cornerRadius: t.radius * scale, style: .continuous) }
 
     static func display(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
-        .custom("Space Grotesk", size: size).weight(weight)
+        // Vintage: chunky title-card face for headings, an old-style serif for everything smaller.
+        if isVintage { return size >= 19 ? .custom("Ultra", size: size) : .custom("Old Standard TT", size: size).weight(.bold) }
+        if let f = t.displayFont { return .custom(f, size: size).weight(weight) }
+        return .system(size: size, weight: weight, design: t.rounded ? .rounded : .default)
     }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
-        .custom("JetBrains Mono", size: size).weight(weight)
+        if let f = t.monoFont { return .custom(f, size: size).weight(weight) }
+        if isApple { return .system(size: size + 1, weight: weight == .bold ? .semibold : .regular) }
+        return .system(size: size, weight: weight, design: .monospaced)
     }
 
     /// Registers the bundled fonts (Contents/Resources/Fonts, or $ATLAS_FONTS for the render harness).
@@ -83,30 +127,52 @@ func envColor(_ org: OrgInfo) -> Color {
     }
 }
 
-// MARK: - Brutal box & buttons
+// MARK: - Boxes & buttons (drawn per theme style)
 
 struct Brutal: ViewModifier {
-    var fill: Color = .white
+    var fill: Color = Neo.card
     var shadow: CGFloat = 6
     var shadowColor: Color = Neo.ink
     var border: CGFloat = 3
     func body(content: Content) -> some View {
-        content
-            .background(fill)
-            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: border))
-            .background(Rectangle().fill(shadowColor).offset(x: shadow, y: shadow))
+        let highlighted = shadowColor != Neo.ink   // e.g. the selected card's pink shadow
+        switch Neo.style {
+        case .brutal:
+            content
+                .background(fill)
+                .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: border))
+                .background(Rectangle().fill(shadowColor).offset(x: shadow, y: shadow))
+        case .glass:
+            content
+                .background(fill)
+                .clipShape(Neo.shape())
+                .overlay(Neo.shape().strokeBorder(highlighted ? Color.accentColor : Neo.line, lineWidth: highlighted ? 2.5 : (border > 0 ? 1 : 0)))
+        case .material:
+            content
+                .background(fill)
+                .clipShape(Neo.shape())
+                .overlay(Neo.shape().strokeBorder(shadowColor, lineWidth: highlighted ? 2.5 : 0))
+                .shadow(color: .black.opacity(shadow > 3 ? (Themes.current.dark ? 0.35 : 0.10) : 0), radius: 6, y: 2)
+        case .vintage:
+            let shape = WobblyRect(radius: 10, seed: border * 7 + shadow)
+            content
+                .background(fill)
+                .clipShape(shape)
+                .overlay(shape.stroke(highlighted ? shadowColor : Neo.ink, style: StrokeStyle(lineWidth: highlighted ? border + 1.5 : border, lineCap: .round, lineJoin: .round)))
+                .background(shape.fill(Neo.ink.opacity(shadow > 0 ? 0.28 : 0)).offset(x: shadow * 0.6, y: shadow * 0.8))
+        }
     }
 }
 
 extension View {
-    func brutal(_ fill: Color = .white, shadow: CGFloat = 6, shadowColor: Color = Neo.ink, border: CGFloat = 3) -> some View {
+    func brutal(_ fill: Color = Neo.card, shadow: CGFloat = 6, shadowColor: Color = Neo.ink, border: CGFloat = 3) -> some View {
         modifier(Brutal(fill: fill, shadow: shadow, shadowColor: shadowColor, border: border))
     }
 }
 
-/// A chunky button that presses down onto its shadow.
+/// A chunky button that presses down onto its shadow (brutal), or a soft pill (glass, material).
 struct NeoButtonStyle: ButtonStyle {
-    var fill: Color = .white
+    var fill: Color = Neo.card
     var fg: Color = Neo.ink
     var shadow: CGFloat = 4
     var shadowColor: Color = Neo.ink
@@ -117,16 +183,45 @@ struct NeoButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
-        configuration.label
+        let label = configuration.label
             .font(font)
             .foregroundStyle(fg)
             .padding(.horizontal, hPad).padding(.vertical, vPad)
             .frame(maxWidth: fullWidth ? .infinity : nil, alignment: .leading)
-            .background(fill)
-            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2.5))
-            .background(Rectangle().fill(shadowColor).offset(x: pressed ? 0 : shadow, y: pressed ? 0 : shadow))
-            .offset(x: pressed ? shadow : 0, y: pressed ? shadow : 0)
-            .contentShape(Rectangle())
+        switch Neo.style {
+        case .brutal:
+            label
+                .background(fill)
+                .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2.5))
+                .background(Rectangle().fill(shadowColor).offset(x: pressed ? 0 : shadow, y: pressed ? 0 : shadow))
+                .offset(x: pressed ? shadow : 0, y: pressed ? shadow : 0)
+                .contentShape(Rectangle())
+        case .glass:
+            let prominent = fill == Neo.ink
+            label
+                .foregroundStyle(prominent ? Color.white : fg)
+                .modifier(GlassSurface(tint: prominent ? Color.accentColor : (fill == Neo.card ? nil : fill), shape: Capsule(), interactive: true))
+                .scaleEffect(pressed ? 0.96 : 1)
+                .contentShape(Capsule())
+        case .material:
+            label
+                .background(fill)
+                .clipShape(Capsule())
+                .overlay(Capsule().fill(Neo.ink.opacity(pressed ? 0.12 : 0)))
+                .scaleEffect(pressed ? 0.97 : 1)
+                .contentShape(Capsule())
+        case .vintage:
+            // Rubber-hose squash: wider and shorter while held, springs back on release.
+            let shape = WobblyRect(radius: 12, seed: hPad + vPad)
+            label
+                .background(fill)
+                .clipShape(shape)
+                .overlay(shape.stroke(Neo.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)))
+                .background(shape.fill(Neo.ink.opacity(pressed ? 0 : 0.28)).offset(x: 2, y: 3))
+                .scaleEffect(x: pressed ? 1.07 : 1, y: pressed ? 0.88 : 1, anchor: .bottom)
+                .animation(.spring(response: 0.25, dampingFraction: 0.45), value: pressed)
+                .contentShape(Rectangle())
+        }
     }
 }
 
@@ -134,7 +229,7 @@ struct NeoButtonStyle: ButtonStyle {
 struct NeoIconButton: View {
     let symbol: String
     let help: String
-    var fill: Color = .white
+    var fill: Color = Neo.card
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -149,19 +244,20 @@ struct NeoIconButton: View {
 /// Small bordered tag.
 struct NeoTag: View {
     let text: String
-    var fill: Color = .white
+    var fill: Color = Neo.card
     var fg: Color = Neo.ink
     var symbol: String? = nil
     var body: some View {
         HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)) }
-            Text(text).lineLimit(1)
+            Text(Neo.caps(text)).lineLimit(1)
         }
         .font(Neo.mono(10.5, .bold))
         .foregroundStyle(fg)
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(fill)
-        .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+        .background(Neo.isBrutal || fill != Neo.card ? fill : (Neo.style == .glass ? Color.white.opacity(0.08) : Neo.paper2))
+        .clipShape(Neo.shape(0.35))
+        .overlay(Neo.shape(0.35).strokeBorder(Neo.isBrutal ? Neo.ink : Neo.line, lineWidth: Neo.lineW(2)))
     }
 }
 
@@ -169,16 +265,43 @@ struct NeoTag: View {
 struct Sticker: View {
     let text: String
     var fill: Color = Neo.red
-    var fg: Color = .white
+    var fg: Color = Neo.onRed
     var size: CGFloat = 13
     var angle: Double = 6
     var body: some View {
-        Text(text)
-            .font(Neo.display(size))
-            .foregroundStyle(fg)
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .brutal(fill, shadow: 2.5, border: 2.5)
-            .rotationEffect(.degrees(angle))
+        if Neo.isVintage {
+            // Rubber stamp: ink-coloured letters inside a double frame, slightly faded.
+            Text(text)
+                .font(.custom("Courier Prime", size: size).weight(.bold))
+                .tracking(1.5)
+                .foregroundStyle(fill)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Neo.card.opacity(0.85))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(fill, lineWidth: 2.5))
+                .overlay(RoundedRectangle(cornerRadius: 1).stroke(fill, lineWidth: 1).padding(3))
+                .opacity(0.92)
+                .rotationEffect(.degrees(angle * 1.6))
+        } else {
+            Text(text)
+                .font(Neo.display(size))
+                .foregroundStyle(fg)
+                .padding(.horizontal, Neo.isBrutal ? 8 : 10).padding(.vertical, Neo.isBrutal ? 2 : 3)
+                .brutal(fill, shadow: 2.5, border: 2.5)
+                .rotationEffect(.degrees(Neo.tilt(angle)))
+        }
+    }
+}
+
+/// Window background: flat paper, or the system window colour for Liquid Glass.
+struct ThemeBackground: View {
+    var body: some View {
+        if Neo.style == .glass {
+            Color(nsColor: .windowBackgroundColor)   // plain dark window, like a native app
+        } else if Neo.isVintage {
+            Neo.paper
+        } else {
+            Neo.paper
+        }
     }
 }
 
@@ -188,4 +311,80 @@ func shortAgo(_ date: Date?) -> String {
     f.unitsStyle = .abbreviated
     return f.localizedString(for: date, relativeTo: Date()).uppercased()
         .replacingOccurrences(of: " AGO", with: "").replacingOccurrences(of: "IN ", with: "")
+}
+
+// MARK: - Liquid Glass
+
+/// Native Liquid Glass (`glassEffect`, macOS 26+), optionally tinted. Older systems get a frosted material.
+struct GlassSurface<S: Shape>: ViewModifier {
+    var tint: Color?
+    var shape: S
+    var interactive = false
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), ProcessInfo.processInfo.environment["ATLAS_NO_GLASS"] == nil {  // env: offscreen renders
+            content.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            content
+                .background(tint ?? .clear)
+                .background(.ultraThinMaterial)
+                .clipShape(shape)
+        }
+    }
+}
+
+/// Side panes (sidebar, details): flat paper, or a floating glass panel inset from the window edge.
+struct PaneBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if Neo.style == .glass {
+            content.background {
+                Color.clear
+                    .modifier(GlassSurface(tint: nil, shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
+                    .padding(8)
+            }
+        } else {
+            content.background(Neo.paper2)
+        }
+    }
+}
+
+/// Floating control surface (search field, toast): glass for the Apple theme, a box otherwise.
+struct ChromeSurface: ViewModifier {
+    var fill: Color = Neo.card
+    var shadow: CGFloat = 5
+    func body(content: Content) -> some View {
+        if Neo.isApple {
+            content.modifier(GlassSurface(tint: fill == Neo.card ? nil : fill, shape: Capsule()))
+        } else {
+            content.brutal(fill, shadow: shadow)
+        }
+    }
+}
+
+extension Kind {
+    /// Solid system colour for the Apple theme's icon tiles.
+    var apple: Color {
+        switch self {
+        case .sfdx, .sfManifest: Color(nsColor: .systemBlue)
+        case .macApp, .swiftPackage, .xcodeMac: Color(nsColor: .systemPurple)
+        case .xcodeIOS, .android, .flutter, .reactNative: Color(nsColor: .systemGreen)
+        case .next, .react, .electron, .vite, .node: Color(nsColor: .systemOrange)
+        case .python: Color(nsColor: .systemYellow)
+        case .gradle, .go, .rust: Color(nsColor: .systemTeal)
+        case .git: Color(nsColor: .systemGray)
+        }
+    }
+}
+
+/// Rounded-square symbol tile, like the icons in System Settings.
+struct IconTile: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 22
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
+    }
 }

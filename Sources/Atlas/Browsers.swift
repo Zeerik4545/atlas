@@ -95,7 +95,7 @@ struct OrgOpenPicker: View {
             HStack(spacing: 6) {
                 Text("OPEN").font(Neo.mono(10.5, .bold)).tracking(1.2).opacity(0.7)
                 Text(alias).font(Neo.display(15)).lineLimit(1)
-                if let org = project.org, let env = org.envLabel { NeoTag(text: env.uppercased(), fill: envColor(org), fg: org.isSandbox == false ? .white : Neo.ink) }
+                if let org = project.org, let env = org.envLabel { NeoTag(text: env.uppercased(), fill: envColor(org), fg: org.isSandbox == false ? Neo.onRed : Neo.ink) }
                 Spacer(minLength: 0)
                 Text("IN…").font(Neo.mono(10.5, .bold)).tracking(1.2).opacity(0.7)
             }
@@ -108,7 +108,7 @@ struct OrgOpenPicker: View {
                     Button("OPEN PRIVACY SETTINGS →") {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                     }
-                    .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: .white, shadow: 2.5, font: Neo.display(12), hPad: 8, vPad: 4))
+                    .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.onInk, shadow: 2.5, font: Neo.display(12), hPad: 8, vPad: 4))
                     .padding(.top, 4)
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -121,7 +121,8 @@ struct OrgOpenPicker: View {
                         Text(String(p.name.prefix(1)).uppercased())
                             .font(Neo.display(14)).frame(width: 26, height: 26)
                             .background(swatches[(loaded.profiles.firstIndex(of: p) ?? 0) % swatches.count])
-                            .overlay(Rectangle().strokeBorder(Neo.ink, lineWidth: 2))
+                            .clipShape(Neo.shape(0.3))
+                            .overlay(Neo.shape(0.3).strokeBorder(Neo.isBrutal ? Neo.ink : Neo.line, lineWidth: Neo.lineW(2)))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(p.name).font(Neo.display(14)).lineLimit(1)
                             if let e = p.email { Text(e).font(Neo.mono(10.5)).opacity(0.75).lineLimit(1).truncationMode(.middle) }
@@ -131,7 +132,7 @@ struct OrgOpenPicker: View {
                         if Set(loaded.profiles.map(\.browser)).count > 1 { NeoTag(text: p.browser.rawValue.uppercased()) }
                     }
                 }
-                .buttonStyle(NeoButtonStyle(fill: .white, shadow: 3, hPad: 8, vPad: 6, fullWidth: true))
+                .buttonStyle(NeoButtonStyle(fill: Neo.card, shadow: 3, hPad: 8, vPad: 6, fullWidth: true))
             }
 
             Button { go(nil) } label: {
@@ -147,7 +148,7 @@ struct OrgOpenPicker: View {
         .padding(14)
         .padding(.trailing, 3).padding(.bottom, 3)
         .frame(width: 330)
-        .background(Neo.paper)
+        .background(Neo.style == .glass ? Color.clear : Neo.paper)
         .foregroundStyle(Neo.ink)
     }
 
