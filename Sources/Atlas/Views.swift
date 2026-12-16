@@ -1012,7 +1012,7 @@ struct Inspector: View {
                 .padding(.horizontal, 18).padding(.top, 48)
             }
         }
-        .modifier(PaneBackground())
+        .modifier(PaneBackground(edge: .trailing))
         .overlay(alignment: .topLeading) {
             if let onClose {
                 NeoIconButton(symbol: "xmark", help: "Close details", fill: Neo.card, action: onClose)

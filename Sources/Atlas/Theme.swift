@@ -344,6 +344,8 @@ struct GlassSurface<S: Shape>: ViewModifier {
 
 /// Side panes (sidebar, details): flat paper, or a floating glass panel inset from the window edge.
 struct PaneBackground: ViewModifier {
+    /// Which window edge the pane sits against.
+    var edge: HorizontalEdge = .leading
     func body(content: Content) -> some View {
         if Neo.style == .glass {
             content.background {
@@ -353,11 +355,16 @@ struct PaneBackground: ViewModifier {
             }
         } else if Neo.isM3 {
             // Expressive: the pane floats as a rounded surface on the tinted canvas.
-            // Hide scrollers: a legacy scroller would sit in the gap outside the floating pane.
+            // Navigation-drawer surface: flush with the window edge (so it follows the window's own
+            // corners), only the inner corners rounded. Scrollers hidden to keep the edge clean.
+            let r: CGFloat = 28
             content
                 .scrollIndicators(.never)
                 .background {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Neo.paper2).padding(8)
+                    UnevenRoundedRectangle(topLeadingRadius: edge == .trailing ? r : 0, bottomLeadingRadius: edge == .trailing ? r : 0,
+                                           bottomTrailingRadius: edge == .leading ? r : 0, topTrailingRadius: edge == .leading ? r : 0,
+                                           style: .continuous)
+                        .fill(Neo.paper2)
                 }
                 .background(Neo.paper)
         } else {
