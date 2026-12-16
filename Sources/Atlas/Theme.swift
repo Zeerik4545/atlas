@@ -353,10 +353,13 @@ struct PaneBackground: ViewModifier {
             }
         } else if Neo.isM3 {
             // Expressive: the pane floats as a rounded surface on the tinted canvas.
-            content.background {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Neo.paper2).padding(8)
-            }
-            .background(Neo.paper)
+            // Hide scrollers: a legacy scroller would sit in the gap outside the floating pane.
+            content
+                .scrollIndicators(.never)
+                .background {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Neo.paper2).padding(8)
+                }
+                .background(Neo.paper)
         } else {
             content.background(Neo.paper2)
         }
