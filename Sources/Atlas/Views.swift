@@ -5,9 +5,11 @@ enum Scope: Hashable {
     case category(Category)
     case org(String)
     case production
+    case chats
 
     var title: String {
         switch self {
+        case .chats: "CLAUDE CHATS"
         case .category(let c): c.rawValue.uppercased()
         case .org(let a): "ORG · \(a.uppercased())"
         case .production: "TOUCHING PROD"
@@ -31,10 +33,13 @@ struct LayoutMode {
 
 struct ContentView: View {
     @EnvironmentObject var store: ProjectStore
-    @State private var scope: Scope = .category(.all)
+    // ATLAS_START=chats opens on the chats page (used for screenshots).
+    @State private var scope: Scope = ProcessInfo.processInfo.environment["ATLAS_START"] == "chats" ? .chats : .category(.all)
     @State private var search = ""
     @State private var sort: SortOrder = .recent
     @State private var selection: Project.ID?
+    @State private var chatSelection: String?
+    @ObservedObject private var chats = ChatStore.shared
     @State private var showInspector = true
     @State private var sidebarOverride: Bool?   // nil = follow the window width
     @FocusState private var searchFocused: Bool
@@ -44,6 +49,7 @@ struct ContentView: View {
         case .category(let c): store.matches(p, c)
         case .org(let alias): p.org?.alias == alias
         case .production: p.org?.isSandbox == false
+        case .chats: false
         }
     }
 
@@ -92,7 +98,7 @@ struct ContentView: View {
                             .transition(.opacity)
                         HStack(spacing: 0) {
                             Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(width: Neo.rule)
-                            Inspector(project: selected, onClose: { withAnimation(.snappy) { showInspector = false } })
+                            inspector(onClose: { withAnimation(.snappy) { showInspector = false } })
                                 .frame(width: min(LayoutMode.inspectorW, mainW - 40))
                         }
                         .background(Rectangle().fill(Neo.isBrutal ? Neo.ink : .clear).offset(x: -6))
@@ -105,7 +111,7 @@ struct ContentView: View {
 
                 if showInspector && docked {
                     Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(width: Neo.rule)
-                    Inspector(project: selected, onClose: nil)
+                    inspector(onClose: nil)
                         .frame(width: LayoutMode.inspectorW)
                         .transition(.move(edge: .trailing))
                 }
@@ -117,7 +123,10 @@ struct ContentView: View {
                 Button("Toggle Details") { withAnimation(.snappy) { showInspector.toggle() } }.keyboardShortcut("i").hidden()
                 Button("Toggle Sidebar") { withAnimation(.snappy) { sidebarOverride = !sidebar } }.keyboardShortcut("0").hidden()
             }
-            .onChange(of: mode.autoSidebar) { _, _ in sidebarOverride = nil }  // crossing the breakpoint resets a manual toggle
+            .onChange(of: mode.autoSidebar) { _, _ in sidebarOverride = nil }
+            .onChange(of: chats.focusFolder) { _, f in
+                if f != nil { withAnimation(.snappy) { scope = .chats; chatSelection = nil; search = "" } }
+            }  // crossing the breakpoint resets a manual toggle
             .onAppear { if !mode.inspectorDocked(sidebar: sidebar) { showInspector = false } }
         }
         .overlay(alignment: .bottom) {
@@ -138,6 +147,34 @@ struct ContentView: View {
         .preferredColorScheme(Themes.current.dark ? .dark : .light)
     }
 
+    /// Details pane: the selected chat on the chats page, otherwise the selected project.
+    @ViewBuilder private func inspector(onClose: (() -> Void)?) -> some View {
+        if scope == .chats {
+            ScrollView {
+                if let c = chats.chats.first(where: { $0.id == chatSelection }) {
+                    ChatDetail(chat: c)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(Neo.caps("PICK A CHAT")).font(Neo.display(24))
+                        Text("Click a chat to read it here. Double-click, or press Resume, to continue it in a terminal.").font(Neo.mono(12))
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .brutal(Neo.violet)
+                    .padding(.horizontal, 18).padding(.top, 48)
+                }
+            }
+            .modifier(PaneBackground(edge: .trailing))
+            .overlay(alignment: .topLeading) {
+                if let onClose {
+                    NeoIconButton(symbol: "xmark", help: "Close details", fill: Neo.card, action: onClose)
+                        .padding(.leading, 18).padding(.top, 10)
+                }
+            }
+        } else {
+            Inspector(project: selected, onClose: onClose)
+        }
+    }
+
     private func mainColumn(width: CGFloat, sidebar: Bool) -> some View {
         VStack(spacing: 0) {
             if Neo.isM3 { m3Header(width: width, sidebar: sidebar) } else { header(width: width, sidebar: sidebar) }
@@ -147,6 +184,9 @@ struct ContentView: View {
             Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(height: Neo.rule)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                  if scope == .chats {
+                    ChatsPage(search: search, selection: $chatSelection)
+                  } else {
                     StatsRow(scope: $scope, width: width - (width < 600 ? 32 : 52))
                     FilterChips(scope: $scope)
                     HStack(alignment: .firstTextBaseline) {
@@ -163,6 +203,7 @@ struct ContentView: View {
                         Spacer()
                     }
                     grid
+                  }
                 }
                 .padding(.horizontal, width < 600 ? 16 : 26).padding(.top, 24).padding(.bottom, Neo.isM3 ? 110 : 40)
             }
@@ -585,6 +626,7 @@ struct FilterChips: View {
 
 struct Sidebar: View {
     @EnvironmentObject var store: ProjectStore
+    @ObservedObject private var chats = ChatStore.shared
     @Binding var scope: Scope
 
     var body: some View {
@@ -606,6 +648,13 @@ struct Sidebar: View {
                                        selected: scope == .org(org.alias), round: true) { scope = .org(org.alias) }
                                 .help(org.username ?? "No sf CLI login for this alias")
                         }
+                    }
+                }
+                section("CLAUDE CODE") {
+                    SidebarRow(label: "Chats", swatch: Neo.violet, count: "\(chats.chats.count)",
+                               selected: scope == .chats, symbol: "bubble.left.and.bubble.right") {
+                        ChatStore.shared.focusFolder = nil
+                        scope = .chats
                     }
                 }
                 section("SCANNING") {
@@ -1106,6 +1155,12 @@ struct DetailContent: View {
 
             block("ACTIONS") {
                 VStack(spacing: 11) {
+                    let n = ChatStore.shared.count(for: project.url.path)
+                    if n > 0 {
+                        action("Claude chats (\(n))", "bubble.left.and.bubble.right", Neo.violet) {
+                            ChatStore.shared.focusFolder = project.url.path
+                        }
+                    }
                     ForEach(Editor.options(for: project.kind)) { e in
                         action("Open in \(e.rawValue)", "chevron.left.forwardslash.chevron.right",
                                e == Editor.preferred(for: project.kind) ? Neo.ink : Neo.card,
