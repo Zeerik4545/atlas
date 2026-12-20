@@ -56,13 +56,14 @@ struct ChatLine: Identifiable, Sendable {
     nonisolated static var root: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/projects") }
     nonisolated private static var cacheURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Atlas/chats-v2.json")   // bump the name when the cached fields change
+            .appendingPathComponent("Atlas/chats-v3.json")   // bump the name when the cached fields change
     }
 
     private init() {
         // Drop the index from an older format.
-        let old = Self.cacheURL.deletingLastPathComponent().appendingPathComponent("chats.json")
-        try? FileManager.default.removeItem(at: old)
+        for old in ["chats.json", "chats-v2.json"] {
+            try? FileManager.default.removeItem(at: Self.cacheURL.deletingLastPathComponent().appendingPathComponent(old))
+        }
         if let data = try? Data(contentsOf: Self.cacheURL),
            let saved = try? JSONDecoder().decode([String: Cached].self, from: data) {
             cache = saved
@@ -147,7 +148,7 @@ enum ChatParser {
 
     private static let kAiTitle = Array(#""type":"ai-title""#.utf8)
     private static let kCustomTitle = Array(#""type":"custom-title""#.utf8)
-    private static let kLastPrompt = Array(#""type":"last-prompt""#.utf8)
+    private static let kToolResult = Array(#""tool_result""#.utf8)
     private static let kCost = Array(#""type":"cost-state""#.utf8)
     private static let kUser = Array(#""type":"user""#.utf8)
     private static let kCwd = Array(#""cwd":"#.utf8)
@@ -178,8 +179,13 @@ enum ChatParser {
             if small {
                 if contains(line, kAiTitle), let o = json(line) { aiTitle = o["aiTitle"] as? String ?? aiTitle; return true }
                 if contains(line, kCustomTitle), let o = json(line) { customTitle = o["customTitle"] as? String ?? customTitle; return true }
-                if contains(line, kLastPrompt) { prompts += 1; return true }
                 if contains(line, kCost), let o = json(line) { cost = o["totalCostUSD"] as? Double ?? cost; return true }
+            }
+            // A prompt is a user record that isn't a tool result (those are most user records).
+            if contains(line, kUser), !contains(line, kToolResult), let o = json(line), o["type"] as? String == "user",
+               let p = promptText(o) {
+                prompts += 1
+                if firstPrompt == nil { firstPrompt = p }
             }
             // Folder, branch and start time come from the first records that carry them.
             if cwd == nil || firstPrompt == nil, contains(line, kCwd), let o = json(line) {
@@ -189,15 +195,14 @@ enum ChatParser {
                     entry = o["entrypoint"] as? String
                     started = (o["timestamp"] as? String).flatMap { iso.date(from: $0) }
                 }
-                if firstPrompt == nil, contains(line, kUser), let p = promptText(o) { firstPrompt = p }
             }
             return true
         }
 
-        guard let folder = cwd, firstPrompt != nil || prompts > 0 else { return nil }   // empty sessions
+        guard let folder = cwd, prompts > 0 else { return nil }   // empty sessions
         let title = customTitle ?? aiTitle ?? firstPrompt.map { oneLine($0, 90) } ?? "Untitled chat"
         return ClaudeChat(id: url.deletingPathExtension().lastPathComponent, file: url.path, folder: folder,
-                          title: title, prompts: max(prompts, firstPrompt == nil ? 0 : 1), started: started,
+                          title: title, prompts: prompts, started: started,
                           updated: mtime, branch: (branch?.isEmpty == false && branch != "HEAD") ? branch : nil, cost: cost,
                           fromApp: entry == "claude-desktop", size: size)
     }
