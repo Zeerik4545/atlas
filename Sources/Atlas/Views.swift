@@ -113,13 +113,17 @@ struct ContentView: View {
                         ChatsPage(search: search, selection: $chatSelection)
                     } else {
                         StatsRow(scope: $scope, width: detailWidth - 48)
-                        FilterChips(scope: $scope)
                         grid
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 20)
             }
+            .contentMargins(.bottom, scope == .chats ? 0 : 70, for: .scrollContent)
+            .background(Color(nsColor: .windowBackgroundColor))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+            .overlay(alignment: .bottom) {
+                if scope != .chats { GlassCategoryBar(scope: $scope) }
+            }
             .navigationTitle(glassTitle)
             .navigationSubtitle(glassSubtitle)
             .searchable(text: $search, placement: .toolbar, prompt: scope == .chats ? "Search chats" : "Search projects, orgs, users")
@@ -385,7 +389,13 @@ struct ContentView: View {
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 282), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
                 ForEach(visible) { p in
-                    ProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
+                    Group {
+                        if Neo.style == .glass {
+                            GlassProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
+                        } else {
+                            ProjectCard(project: p, selected: p.id == selection, pinned: store.pinned.contains(p.id))
+                        }
+                    }
                         .onTapGesture(count: 2) { Actions.open(p, in: .preferred(for: p.kind)) }
                         .simultaneousGesture(TapGesture().onEnded { selection = p.id; withAnimation(.snappy) { showInspector = true } })
                         .contextMenu { ProjectMenu(project: p) }
@@ -470,11 +480,11 @@ struct StatsRow: View {
     /// Smart-list tiles like Reminders: icon top-left, count top-right, label below.
     private func appleStats(orgs: Int, prod: Int, mac: Int, installed: Int) -> some View {
         let cols = width >= 820 ? 4 : 2
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols), spacing: 12) {
-            AppleTile(symbol: "folder.fill", color: Color(nsColor: .systemGray), n: store.projects.count, label: "All Projects") { scope = .category(.all) }
-            AppleTile(symbol: "cloud.fill", color: Color(nsColor: .systemBlue), n: orgs, label: "Salesforce Orgs") { scope = .category(.salesforce) }
-            AppleTile(symbol: "exclamationmark.triangle.fill", color: Color(nsColor: .systemRed), n: prod, label: "Production") { scope = .production }
-            AppleTile(symbol: "macwindow", color: Color(nsColor: .systemPurple), n: mac, label: "Mac Apps · \(installed) installed") { scope = .category(.mac) }
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: cols), spacing: 16) {
+            GlassStatTile(symbol: "square.stack.3d.up.fill", color: Color(nsColor: .systemIndigo), n: store.projects.count, label: "All Projects") { scope = .category(.all) }
+            GlassStatTile(symbol: "cloud.fill", color: Color(nsColor: .systemBlue), n: orgs, label: "Salesforce Orgs") { scope = .category(.salesforce) }
+            GlassStatTile(symbol: "exclamationmark.triangle.fill", color: Color(nsColor: .systemRed), n: prod, label: "Production") { scope = .production }
+            GlassStatTile(symbol: "macwindow", color: Color(nsColor: .systemPurple), n: mac, label: "Mac Apps · \(installed) installed") { scope = .category(.mac) }
         }
     }
 }
