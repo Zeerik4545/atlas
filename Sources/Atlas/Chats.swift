@@ -236,8 +236,8 @@ enum ChatParser {
         var folded: [ChatLine] = []
         for l in out {
             if l.text.hasPrefix("⚙︎ "), let last = folded.last, last.text.hasPrefix("⚙︎ ") {
-                let names = last.text.dropFirst(3).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-                let name = String(l.text.dropFirst(3))
+                let names = last.text.dropFirst(2).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                let name = String(l.text.dropFirst(2))
                 let merged = names.contains(name) ? names : names + [name]
                 folded[folded.count - 1] = ChatLine(id: last.id, user: false, text: "⚙︎ " + merged.prefix(6).joined(separator: ", "))
             } else {

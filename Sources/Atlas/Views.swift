@@ -70,7 +70,11 @@ struct ContentView: View {
         return list.filter { store.pinned.contains($0.id) } + list.filter { !store.pinned.contains($0.id) }
     }
 
-    private var selected: Project? { store.projects.first { $0.id == selection } }
+    /// ATLAS_SELECT=first preselects the first item (used for screenshots).
+    private static let selectFirst = ProcessInfo.processInfo.environment["ATLAS_SELECT"] == "first"
+    private var selected: Project? {
+        store.projects.first { $0.id == selection } ?? (Self.selectFirst ? visible.first : nil)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -151,7 +155,7 @@ struct ContentView: View {
     @ViewBuilder private func inspector(onClose: (() -> Void)?) -> some View {
         if scope == .chats {
             ScrollView {
-                if let c = chats.chats.first(where: { $0.id == chatSelection }) {
+                if let c = chats.chats.first(where: { $0.id == chatSelection }) ?? (Self.selectFirst ? chats.chats.first : nil) {
                     ChatDetail(chat: c)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
