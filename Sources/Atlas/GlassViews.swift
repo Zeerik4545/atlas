@@ -221,24 +221,26 @@ struct GlassCategoryBar: View {
 
     var body: some View {
         let cats = Category.allCases.filter { $0 == .all || store.count($0) > 0 }
-        GlassGroup(spacing: 4) {
-            HStack(spacing: 4) {
+        GlassGroup(spacing: 6) {
+            HStack(spacing: 6) {
                 ForEach(cats) { c in
                     let on = scope == .category(c)
                     Button { withAnimation(.smooth(duration: 0.3)) { scope = .category(c) } } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: c.symbol).font(.system(size: 12, weight: .semibold))
-                            if on { Text(c.rawValue).font(.system(size: 12.5, weight: .semibold)).lineLimit(1) }
+                        HStack(spacing: 8) {
+                            Image(systemName: c.symbol).font(.system(size: 17, weight: .semibold))
+                            if on { Text(c.rawValue).font(.system(size: 15, weight: .semibold)).lineLimit(1) }
                         }
-                        .padding(.horizontal, 2)
+                        .frame(minWidth: 30, minHeight: 30)
+                        .padding(.horizontal, on ? 8 : 4)
                     }
                     .glassButton(prominent: on, tint: on ? .accentColor : nil)
+                    .controlSize(.large)
                     .help("\(c.rawValue) (\(store.count(c)))")
                 }
             }
-            .padding(6)
+            .padding(10)
             .glassPill(Capsule())
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, 22)
     }
 }

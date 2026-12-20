@@ -118,7 +118,7 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 24).padding(.vertical, 20)
             }
-            .contentMargins(.bottom, scope == .chats ? 0 : 70, for: .scrollContent)
+            .contentMargins(.bottom, scope == .chats ? 0 : 110, for: .scrollContent)
             .background(Color(nsColor: .windowBackgroundColor))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .overlay(alignment: .bottom) {
