@@ -632,6 +632,13 @@ struct Sidebar: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                section("CLAUDE CODE") {
+                    SidebarRow(label: "Chats", swatch: Neo.violet, count: "\(chats.chats.count)",
+                               selected: scope == .chats, symbol: "bubble.left.and.bubble.right") {
+                        ChatStore.shared.focusFolder = nil
+                        scope = .chats
+                    }
+                }
                 section("LIBRARY") {
                     ForEach(Category.allCases) { c in
                         let n = store.count(c)
@@ -648,13 +655,6 @@ struct Sidebar: View {
                                        selected: scope == .org(org.alias), round: true) { scope = .org(org.alias) }
                                 .help(org.username ?? "No sf CLI login for this alias")
                         }
-                    }
-                }
-                section("CLAUDE CODE") {
-                    SidebarRow(label: "Chats", swatch: Neo.violet, count: "\(chats.chats.count)",
-                               selected: scope == .chats, symbol: "bubble.left.and.bubble.right") {
-                        ChatStore.shared.focusFolder = nil
-                        scope = .chats
                     }
                 }
                 section("SCANNING") {

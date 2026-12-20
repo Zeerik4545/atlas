@@ -319,6 +319,8 @@ struct ChatsPage: View {
     let search: String
     @Binding var selection: String?
     @AppStorage(ChatTerminal.key) private var termRaw = ChatTerminal.terminal.rawValue
+    /// Selected folder tab (display name); nil = all folders.
+    @State private var tab: String?
 
     private var visible: [ClaudeChat] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -329,14 +331,20 @@ struct ChatsPage: View {
         }
     }
 
-    private var groups: [(folder: String, items: [ClaudeChat])] {
+    /// Folder tabs in order of most recent activity, with counts for the current search.
+    private var tabs: [(folder: String, count: Int)] {
         var order: [String] = []
-        var by: [String: [ClaudeChat]] = [:]
+        var count: [String: Int] = [:]
         for c in visible {
-            if by[c.displayFolder] == nil { order.append(c.displayFolder) }
-            by[c.displayFolder, default: []].append(c)
+            if count[c.displayFolder] == nil { order.append(c.displayFolder) }
+            count[c.displayFolder, default: 0] += 1
         }
-        return order.map { ($0, by[$0]!) }
+        return order.map { ($0, count[$0]!) }
+    }
+
+    private var shown: [ClaudeChat] {
+        guard let tab else { return visible }
+        return visible.filter { $0.displayFolder == tab }
     }
 
     var body: some View {
@@ -382,19 +390,48 @@ struct ChatsPage: View {
             } else if visible.isEmpty {
                 EmptyBox(title: "NO CHATS", text: search.isEmpty ? "No Claude Code chats found on this Mac." : "Nothing matches “\(search)”.", fill: Neo.pink)
             } else {
-                ForEach(groups, id: \.folder) { g in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Image(systemName: g.folder == "Claude app workspace" ? "app.badge" : "folder").font(.system(size: 12, weight: .bold))
-                            Text(g.folder).font(Neo.mono(12.5, .bold)).lineLimit(1).truncationMode(.middle)
-                            Text("\(g.items.count)").font(Neo.mono(11, .bold)).opacity(0.6)
-                        }
-                        ForEach(g.items) { c in
-                            ChatRow(chat: c, selected: selection == c.id)
-                                .onTapGesture { selection = c.id }
-                                .onTapGesture(count: 2) { resume(c) }
+                folderTabs
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(shown) { c in
+                        ChatRow(chat: c, selected: selection == c.id, showFolder: tab == nil)
+                            .onTapGesture(count: 2) { resume(c) }
+                            .simultaneousGesture(TapGesture().onEnded { selection = c.id })
+                    }
+                }
+            }
+        }
+        .onChange(of: chats.focusFolder) { _, _ in tab = nil }
+        .onChange(of: tabs.map(\.folder)) { _, folders in
+            if let t = tab, !folders.contains(t) { tab = nil }   // search hid the open tab
+        }
+    }
+
+    /// One tab per folder, plus All. Material uses a connected button group; other themes use chips.
+    @ViewBuilder private var folderTabs: some View {
+        let items: [String?] = [nil] + tabs.map { Optional($0.folder) }
+        let n: (String?) -> Int = { f in f.map { name in tabs.first { $0.folder == name }?.count ?? 0 } ?? visible.count }
+        let name: (String?) -> String = { f in
+            guard let f else { return "All" }
+            return f == "~ (home)" ? "Home" : (f as NSString).lastPathComponent
+        }
+        if Neo.isM3 {
+            ConnectedGroup(items: items, selected: tab, title: { "\(name($0))  \(n($0))" },
+                           symbol: { $0 == nil ? "tray.full" : ($0 == "Claude app workspace" ? "app.badge" : "folder") },
+                           pick: { tab = $0 })
+        } else {
+            FlowLayout(spacing: 10) {
+                ForEach(items, id: \.self) { f in
+                    let on = tab == f
+                    Button { withAnimation(.snappy) { tab = f } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: f == nil ? "tray.full" : "folder").font(.system(size: 11, weight: .bold))
+                            Text(Neo.isApple ? "\(name(f))  \(n(f))" : "\(name(f).uppercased()) \(n(f))")
                         }
                     }
+                    .buttonStyle(NeoButtonStyle(fill: on ? Neo.ink : Neo.card, fg: on ? Neo.onInk : Neo.ink,
+                                                shadow: on ? 0 : 3, font: Neo.display(14), hPad: 12, vPad: 6))
+                    .offset(x: on && Neo.isBrutal ? 3 : 0, y: on && Neo.isBrutal ? 3 : 0)
+                    .help(f ?? "All folders")
                 }
             }
         }
@@ -409,6 +446,7 @@ struct ChatRow: View {
     @EnvironmentObject var store: ProjectStore
     let chat: ClaudeChat
     let selected: Bool
+    var showFolder = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -424,6 +462,7 @@ struct ChatRow: View {
                     if let b = chat.branch { Label(b, systemImage: "arrow.triangle.branch").lineLimit(1) }
                     if let cost = chat.cost, cost > 0 { Text(String(format: "$%.2f", cost)).help("API cost recorded in the chat") }
                     if chat.fromApp { Text("Claude app") }
+                    if showFolder && !chat.fromApp { Label(chat.displayFolder, systemImage: "folder").lineLimit(1).truncationMode(.middle) }
                 }
                 .font(Neo.mono(10.5, .bold)).opacity(0.7)
             }
