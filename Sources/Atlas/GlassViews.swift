@@ -35,6 +35,39 @@ extension View {
     }
 }
 
+extension View {
+    /// Cheap frosted look for things inside scrolling content (no live blur per item).
+    func tintedPill<S: InsettableShape>(_ shape: S, _ fill: Color = .black.opacity(0.28)) -> some View {
+        self.background(fill, in: shape).overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+    }
+
+    /// Shows `text` in a small capsule above the view the moment the pointer is over it.
+    func hoverLabel(_ text: String) -> some View { modifier(HoverLabel(text: text)) }
+}
+
+struct HoverLabel: ViewModifier {
+    let text: String
+    @State private var on = false
+    func body(content: Content) -> some View {
+        content
+            .onHover { h in withAnimation(.easeOut(duration: 0.12)) { on = h } }
+            .overlay(alignment: .top) {
+                if on {
+                    Text(text).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                        .fixedSize()
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Color(white: 0.12), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+                        .offset(y: -30)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .zIndex(on ? 10 : 0)
+            .accessibilityHint(text)
+    }
+}
+
 /// Groups glass shapes so they blend and morph into each other like Apple's toolbars.
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat = 10
@@ -85,12 +118,10 @@ struct GlassProjectCard: View {
             .padding(14)
         }
         .frame(minHeight: 268, alignment: .top)
-        .background(Color.white.opacity(hover ? 0.075 : 0.05), in: shape)
+        .background(Color(white: hover ? 0.17 : 0.14), in: shape)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(selected ? tint : Color.white.opacity(0.08), lineWidth: selected ? 2 : 0.5))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-        .scaleEffect(hover ? 1.012 : 1)
-        .animation(.smooth(duration: 0.2), value: hover)
+        .overlay(shape.strokeBorder(selected ? tint : Color.white.opacity(hover ? 0.16 : 0.08), lineWidth: selected ? 2 : 0.5))
+        .background(shape.fill(.black.opacity(0.4)).blur(radius: 10).offset(y: 8))   // cheap shadow: a blurred shape, cached
         .onHover { hover = $0 }
         .contentShape(shape)
     }
@@ -112,11 +143,11 @@ struct GlassProjectCard: View {
             HStack(spacing: 6) {
                 Text(project.kind.label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .glassPill(Capsule())
+                    .tintedPill(Capsule())
                 if let org = project.org, let env = org.envLabel {
                     Text(env == "PROD" ? "Production" : env).font(.system(size: 11, weight: .bold))
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .glassPill(Capsule(), tint: org.isSandbox == false ? Color(nsColor: .systemRed).opacity(0.7) : nil)
+                        .tintedPill(Capsule(), org.isSandbox == false ? Color(nsColor: .systemRed).opacity(0.85) : .black.opacity(0.28))
                 }
             }
             .foregroundStyle(.white)
@@ -126,9 +157,12 @@ struct GlassProjectCard: View {
             Button { store.togglePin(project) } label: {
                 Image(systemName: pinned ? "star.fill" : "star").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(pinned ? Color(nsColor: .systemYellow) : .white)
+                    .frame(width: 28, height: 28)
+                    .tintedPill(Circle())
+                    .contentShape(Circle())
             }
-            .glassButton(circle: true)
-            .help(pinned ? "Unpin" : "Pin")
+            .buttonStyle(.plain)
+            .hoverLabel(pinned ? "Unpin" : "Pin")
             .padding(8)
         }
     }
@@ -145,8 +179,7 @@ struct GlassProjectCard: View {
     }
 
     private var actions: some View {
-        GlassGroup(spacing: 6) {
-            HStack(spacing: 6) {
+        HStack(spacing: 6) {
                 iconButton("terminal", "Open in Terminal") { Actions.terminal(project) }
                 iconButton("folder", "Show in Finder") { Actions.reveal(project) }
                 if project.org != nil {
@@ -161,20 +194,25 @@ struct GlassProjectCard: View {
                 }
                 Spacer(minLength: 4)
                 Button { Actions.open(project, in: .preferred(for: project.kind)) } label: {
-                    Text("Open").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 4)
+                    Text("Open").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(tint.gradient, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .glassButton(prominent: true, tint: tint)
-                .help("Open in \(Editor.preferred(for: project.kind).rawValue)")
-            }
+                .buttonStyle(.plain)
+                .hoverLabel("Open in \(Editor.preferred(for: project.kind).rawValue)")
         }
     }
 
     private func iconButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 16, height: 16)
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+                .frame(width: 30, height: 30)
+                .tintedPill(Circle(), .white.opacity(0.08))
+                .contentShape(Circle())
         }
-        .glassButton(circle: true)
-        .help(help)
+        .buttonStyle(.plain)
+        .hoverLabel(help)
         .accessibilityLabel(help)
     }
 }
@@ -191,7 +229,7 @@ struct GlassStatTile: View {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
-                    .glassPill(Circle())
+                    .tintedPill(Circle(), .white.opacity(0.2))
                 Spacer(minLength: 0)
                 Text("\(n)").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                 Text(label).font(.system(size: 12.5, weight: .semibold)).opacity(0.85).lineLimit(1)
@@ -200,9 +238,7 @@ struct GlassStatTile: View {
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
             .background(color.gradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: color.opacity(0.35), radius: hover ? 18 : 12, y: 8)
-            .scaleEffect(hover ? 1.015 : 1)
-            .animation(.smooth(duration: 0.2), value: hover)
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(hover ? 0.35 : 0.12), lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -217,7 +253,7 @@ struct GlassStatTile: View {
 struct GlassCategoryBar: View {
     @EnvironmentObject var store: ProjectStore
     @Binding var scope: Scope
-    @Namespace private var ns
+    @State private var hovered: Category?
 
     var body: some View {
         let cats = Category.allCases.filter { $0 == .all || store.count($0) > 0 }
@@ -225,16 +261,18 @@ struct GlassCategoryBar: View {
             HStack(spacing: 6) {
                 ForEach(cats) { c in
                     let on = scope == .category(c)
+                    let wide = on || hovered == c
                     Button { withAnimation(.smooth(duration: 0.3)) { scope = .category(c) } } label: {
                         HStack(spacing: 8) {
                             Image(systemName: c.symbol).font(.system(size: 17, weight: .semibold))
-                            if on { Text(c.rawValue).font(.system(size: 15, weight: .semibold)).lineLimit(1) }
+                            if wide { Text(c.rawValue).font(.system(size: 15, weight: .semibold)).lineLimit(1) }
                         }
                         .frame(minWidth: 30, minHeight: 30)
-                        .padding(.horizontal, on ? 8 : 4)
+                        .padding(.horizontal, wide ? 8 : 4)
                     }
                     .glassButton(prominent: on, tint: on ? .accentColor : nil)
                     .controlSize(.large)
+                    .onHover { h in withAnimation(.smooth(duration: 0.25)) { hovered = h ? c : (hovered == c ? nil : hovered) } }
                     .help("\(c.rawValue) (\(store.count(c)))")
                 }
             }
