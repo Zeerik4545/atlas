@@ -77,6 +77,102 @@ struct ContentView: View {
     }
 
     var body: some View {
+        if Neo.style == .glass { glassBody } else { customBody }
+    }
+
+    // MARK: Liquid Glass — Apple's own window structure, so macOS draws the glass itself:
+    // floating glass sidebar (NavigationSplitView), glass toolbar with grouped controls,
+    // toolbar search, and a native inspector. Content stays on the plain window background.
+
+    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var detailWidth: CGFloat = 900
+
+    private var glassTitle: String {
+        switch scope {
+        case .category(let c): c.rawValue
+        case .org(let a): a
+        case .production: "Touching Production"
+        case .chats: "Claude Chats"
+        }
+    }
+
+    private var glassSubtitle: String {
+        if scope == .chats { return "\(chats.chats.count) chats" }
+        let n = visible.count
+        return store.scanning ? "Scanning…" : "\(n) project\(n == 1 ? "" : "s")"
+    }
+
+    private var glassBody: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            GlassSidebar(scope: $scope)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    if scope == .chats {
+                        ChatsPage(search: search, selection: $chatSelection)
+                    } else {
+                        StatsRow(scope: $scope, width: detailWidth - 48)
+                        FilterChips(scope: $scope)
+                        grid
+                    }
+                }
+                .padding(.horizontal, 24).padding(.vertical, 20)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+            .navigationTitle(glassTitle)
+            .navigationSubtitle(glassSubtitle)
+            .searchable(text: $search, placement: .toolbar, prompt: scope == .chats ? "Search chats" : "Search projects, orgs, users")
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Menu {
+                        Picker("Sort By", selection: $sort) {
+                            ForEach(SortOrder.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
+                    }
+                    .help("Sort: \(sort.rawValue)")
+                    if store.scanning {
+                        ProgressView().controlSize(.small).help("Scanning…")
+                    } else {
+                        Button { store.scan() } label: { Label("Rescan", systemImage: "arrow.clockwise") }
+                            .keyboardShortcut("r")
+                            .help("Rescan (⌘R)")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { withAnimation { showInspector.toggle() } } label: {
+                        Label("Details", systemImage: "sidebar.trailing")
+                    }
+                    .keyboardShortcut("i")
+                    .help("Show or hide details (⌘I)")
+                }
+            }
+            .inspector(isPresented: $showInspector) {
+                inspector(onClose: nil)
+                    .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
+            }
+        }
+        .overlay(alignment: .bottom) { toastView }
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder private var toastView: some View {
+        if let t = store.toast {
+            Text(t.text)
+                .font(Neo.display(15))
+                .foregroundStyle(t.ok ? Neo.ink : Neo.onRed)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .modifier(ChromeSurface(fill: t.ok ? Neo.green : Neo.red))
+                .rotationEffect(.degrees(Neo.tilt(-1.5)))
+                .padding(.bottom, 28)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private var customBody: some View {
         GeometryReader { geo in
             let mode = LayoutMode(width: geo.size.width)
             let sidebar = sidebarOverride ?? mode.autoSidebar
@@ -133,18 +229,7 @@ struct ContentView: View {
             }  // crossing the breakpoint resets a manual toggle
             .onAppear { if !mode.inspectorDocked(sidebar: sidebar) { showInspector = false } }
         }
-        .overlay(alignment: .bottom) {
-            if let t = store.toast {
-                Text(t.text)
-                    .font(Neo.display(15))
-                    .foregroundStyle(t.ok ? Neo.ink : Neo.onRed)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .modifier(ChromeSurface(fill: t.ok ? Neo.green : Neo.red))
-                    .rotationEffect(.degrees(Neo.tilt(-1.5)))
-                    .padding(.bottom, 28)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
+        .overlay(alignment: .bottom) { toastView }
         .background(ThemeBackground())
         .foregroundStyle(Neo.ink)
         .ignoresSafeArea()
@@ -181,10 +266,7 @@ struct ContentView: View {
 
     private func mainColumn(width: CGFloat, sidebar: Bool) -> some View {
         VStack(spacing: 0) {
-            if Neo.isM3 { m3Header(width: width, sidebar: sidebar) } else { header(width: width, sidebar: sidebar) }
-            if Neo.isM3 && store.scanning {
-                WavyProgress().padding(.horizontal, width < 600 ? 16 : 26).transition(.opacity)
-            }
+             header(width: width, sidebar: sidebar) 
             Rectangle().fill(Neo.isBrutal ? Neo.ink : Neo.line).frame(height: Neo.rule)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -194,12 +276,9 @@ struct ContentView: View {
                     StatsRow(scope: $scope, width: width - (width < 600 ? 32 : 52))
                     FilterChips(scope: $scope)
                     HStack(alignment: .firstTextBaseline) {
-                        Text(Neo.caps(scope.title)).font(Neo.display(Neo.isApple ? 20 : Neo.isM3 ? 40 : 22)).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(Neo.caps(scope.title)).font(Neo.display(Neo.isApple ? 20 : 22)).lineLimit(1).minimumScaleFactor(0.7)
                         if Neo.isApple {
                             Text("\(visible.count)").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
-                        } else if Neo.isM3 {
-                            Text("\(visible.count)").font(M3.font(14, weight: 640)).foregroundStyle(M3.onPrimary)
-                                .padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(M3.primary))
                         } else {
                             Text("\(visible.count)").font(Neo.mono(14, .bold))
                                 .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
@@ -209,68 +288,11 @@ struct ContentView: View {
                     grid
                   }
                 }
-                .padding(.horizontal, width < 600 ? 16 : 26).padding(.top, 24).padding(.bottom, Neo.isM3 ? 110 : 40)
+                .padding(.horizontal, width < 600 ? 16 : 26).padding(.top, 24).padding(.bottom, 40)
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if Neo.isM3 {
-                FABMenu(items: [
-                    .init(title: store.scanning ? "Scanning…" : "Rescan", symbol: "arrow.clockwise") { store.scan() },
-                    .init(title: "Add folder", symbol: "folder.badge.plus") { store.addRoot() },
-                    .init(title: "Sort: \(sort.rawValue)", symbol: "arrow.up.arrow.down") {
-                        let all = SortOrder.allCases
-                        sort = all[(all.firstIndex(of: sort)! + 1) % all.count]
-                    },
-                ])
-                .padding(22)
-            }
         }
-    }
-
-    /// Expressive header: a floating toolbar pill holding the controls; the active toggles take
-    /// the filled tonal style.
-    private func m3Header(width: CGFloat, sidebar: Bool) -> some View {
-        let compact = width < 880
-        return HStack(spacing: 10) {
-            if !compact {
-                Text("Atlas").font(M3.emphasized(34)).foregroundStyle(M3.primary).fixedSize()
-            }
-            HStack(spacing: 6) {
-                M3IconButton(symbol: "sidebar.left", help: "Show or hide sidebar (⌘0)",
-                             fill: sidebar ? M3.secondaryContainer : .clear, size: 38) {
-                    withAnimation(M3.spring) { sidebarOverride = !sidebar }
-                }
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold)).foregroundStyle(M3.onSurfaceVariant)
-                    TextField(compact ? "Search" : "Search projects, orgs, users", text: $search)
-                        .textFieldStyle(.plain).font(M3.font(15, weight: 460)).focused($searchFocused)
-                    if !search.isEmpty {
-                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(M3.onSurfaceVariant) }
-                            .buttonStyle(.plain).accessibilityLabel("Clear search")
-                    }
-                }
-                .padding(.horizontal, 14).frame(height: 38)
-                .background(Capsule().fill(M3.surfaceHigh))
-                .frame(minWidth: 120, maxWidth: 460)
-                .layoutPriority(1)
-                if store.scanning {
-                    M3Loader(size: 38).transition(.scale.combined(with: .opacity))
-                } else {
-                    M3IconButton(symbol: "arrow.clockwise", help: "Rescan (⌘R)", fill: .clear, size: 38) { store.scan() }
-                        .keyboardShortcut("r")
-                }
-                M3IconButton(symbol: "sidebar.right", help: "Show or hide details (⌘I)",
-                             fill: showInspector ? M3.secondaryContainer : .clear, size: 38) {
-                    withAnimation(M3.spring) { showInspector.toggle() }
-                }
-            }
-            .padding(6)
-            .background(Capsule().fill(Neo.card))
-            .shadow(color: .black.opacity(M3.dark ? 0.3 : 0.08), radius: 10, y: 3)
-            .animation(M3.spring, value: store.scanning)
-        }
-        .padding(.leading, sidebar ? 22 : 84).padding(.trailing, compact ? 16 : 26)
-        .padding(.top, 18).padding(.bottom, 14)
     }
 
     private func header(width: CGFloat, sidebar: Bool) -> some View {
@@ -354,18 +376,8 @@ struct ContentView: View {
 
     @ViewBuilder private var grid: some View {
         if store.projects.isEmpty && store.scanning {
-            if Neo.isM3 {
-                HStack(spacing: 16) {
-                    M3Loader(size: 64)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Scanning your Mac").font(M3.emphasized(30))
-                        Text("Looking for Salesforce, Mac, Android and web projects.").font(M3.font(14)).foregroundStyle(M3.onSurfaceVariant)
-                    }
-                }
-                .padding(24).background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Neo.card))
-            } else {
-                EmptyBox(title: "SCANNING YOUR MAC…", text: "Looking for Salesforce, Mac, Android and web projects.", fill: Neo.yellow)
-            }
+                            EmptyBox(title: "SCANNING YOUR MAC…", text: "Looking for Salesforce, Mac, Android and web projects.", fill: Neo.yellow)
+            
         } else if visible.isEmpty {
             EmptyBox(title: search.isEmpty ? "NOTHING HERE" : "NO MATCHES",
                      text: search.isEmpty ? "Try another category or add a folder to scan." : "Nothing matches “\(search)”.",
@@ -416,9 +428,6 @@ struct StatsRow: View {
         if Neo.isApple {
             return AnyView(appleStats(orgs: orgs, prod: prod, mac: mac.count, installed: installed))
         }
-        if Neo.isM3 {
-            return AnyView(m3Stats(orgs: orgs, prod: prod, mac: mac.count, installed: installed))
-        }
         let big = Button { scope = .category(.all) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(store.roots.count == 1 ? store.roots[0].path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "\(store.roots.count) folders")
@@ -458,59 +467,6 @@ struct StatsRow: View {
         })
     }
 
-    /// Expressive stats: one dominant primary hero with a huge condensed number, and tonal tiles
-    /// with mixed corner radii and their own shapes.
-    private func m3Stats(orgs: Int, prod: Int, mac: Int, installed: Int) -> some View {
-        let hero = Button { scope = .category(.all) } label: {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(store.projects.count)").font(M3.emphasized(104)).monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text("projects on this Mac").font(M3.font(17, weight: 560))
-                }
-                Spacer()
-            }
-            .foregroundStyle(M3.onPrimary)
-            .padding(.horizontal, 26).padding(.vertical, 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                // Oversized shapes cropped by the card, like the M3 Expressive key art.
-                Rectangle().fill(M3.primary).overlay {
-                    M3Blob(lobes: 12, lobes2: 12, depth: 0.07).fill(M3.onPrimary.opacity(0.13))
-                        .frame(width: 300, height: 300).offset(x: 120, y: 40)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    M3Blob(lobes: 4, lobes2: 4, depth: 0.17, rotation: 0.4).fill(M3.tertiaryContainer)
-                        .frame(width: 120, height: 120).offset(x: -120, y: -70)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    Image(systemName: "square.stack.3d.up.fill").font(.system(size: 40, weight: .semibold))
-                        .foregroundStyle(M3.onPrimary).offset(x: -60, y: 20)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 40, bottomLeadingRadius: 40, bottomTrailingRadius: 12, topTrailingRadius: 40, style: .continuous))
-            }
-        }
-        .buttonStyle(.plain)
-
-        let tiles = Group {
-            M3Tile(n: orgs, label: "Salesforce orgs", symbol: "cloud.fill", lobes: 9, fill: Neo.blue,
-                   corners: (28, 12, 28, 28)) { scope = .category(.salesforce) }
-            M3Tile(n: prod, label: "Touch production", symbol: "exclamationmark", lobes: 12, fill: M3.errorContainer,
-                   corners: (12, 28, 28, 28)) { scope = .production }
-            M3Tile(n: mac, label: "Mac apps · \(installed) installed", symbol: "macwindow", lobes: 4, fill: M3.tertiaryContainer,
-                   corners: (28, 28, 12, 28)) { scope = .category(.mac) }
-        }
-        return Group {
-            if width >= 980 {
-                HStack(alignment: .top, spacing: 12) { hero.frame(maxWidth: .infinity).layoutPriority(1.2); tiles }
-            } else {
-                VStack(spacing: 12) {
-                    hero
-                    HStack(spacing: 12) { tiles }
-                }
-            }
-        }
-    }
-
     /// Smart-list tiles like Reminders: icon top-left, count top-right, label below.
     private func appleStats(orgs: Int, prod: Int, mac: Int, installed: Int) -> some View {
         let cols = width >= 820 ? 4 : 2
@@ -520,36 +476,6 @@ struct StatsRow: View {
             AppleTile(symbol: "exclamationmark.triangle.fill", color: Color(nsColor: .systemRed), n: prod, label: "Production") { scope = .production }
             AppleTile(symbol: "macwindow", color: Color(nsColor: .systemPurple), n: mac, label: "Mac Apps · \(installed) installed") { scope = .category(.mac) }
         }
-    }
-}
-
-struct M3Tile: View {
-    let n: Int, label: String, symbol: String, lobes: Int, fill: Color
-    let corners: (CGFloat, CGFloat, CGFloat, CGFloat)   // tl, tr, br, bl
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                ShapeBadge(symbol: symbol, fill: Neo.card.opacity(0.7), fg: Neo.ink, lobes: lobes, depth: lobes == 12 ? 0.12 : 0.11, size: 40)
-                Spacer(minLength: 6)
-                Text("\(n)").font(M3.emphasized(58)).monospacedDigit()
-                Text(label).font(M3.font(13.5, weight: 560)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Neo.ink)
-            .padding(16)
-            .frame(minWidth: 130, maxWidth: .infinity, minHeight: 166, alignment: .topLeading)
-            .background {
-                Rectangle().fill(fill).overlay(alignment: .bottomTrailing) {
-                    M3Blob(lobes: lobes, lobes2: lobes, depth: lobes == 12 ? 0.1 : 0.13)
-                        .fill(Neo.card.opacity(M3.dark ? 0.1 : 0.5))
-                        .frame(width: 150, height: 150).offset(x: 46, y: 46)
-                }
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: corners.0, bottomLeadingRadius: corners.3,
-                                                  bottomTrailingRadius: corners.2, topTrailingRadius: corners.1, style: .continuous))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -598,14 +524,8 @@ struct FilterChips: View {
     @EnvironmentObject var store: ProjectStore
     @Binding var scope: Scope
     var body: some View {
-        if Neo.isM3 {
-            let cats = Category.allCases.filter { store.count($0) > 0 || $0 == .all }
-            ConnectedGroup(items: cats, selected: { if case .category(let c) = scope { return c } else { return nil } }(),
-                           title: { "\($0 == .all ? "All" : $0.rawValue)  \(store.count($0))" },
-                           pick: { scope = .category($0) })
-        } else {
-            chips
-        }
+                    chips
+        
     }
 
     private var chips: some View {
@@ -671,16 +591,10 @@ struct Sidebar: View {
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .contextMenu { Button("Stop Scanning This Folder") { store.removeRoot(root) } }
                     }
-                    if Neo.isM3 {
-                        Button { store.addRoot() } label: { Label("Add folder", systemImage: "folder.badge.plus") }
-                            .buttonStyle(M3ButtonStyle(fill: M3.tertiaryContainer, fg: M3.onTertiaryContainer, font: M3.font(15, weight: 600),
-                                                       hPad: 20, vPad: 14, pressedRoundness: 0.6))
-                            .padding(.top, 6)
-                    } else {
-                        Button { store.addRoot() } label: { Text("+ ADD FOLDER") }
+                                            Button { store.addRoot() } label: { Text("+ ADD FOLDER") }
                             .buttonStyle(NeoButtonStyle(fill: Neo.yellow, shadow: 3, font: Neo.display(13), hPad: 10, vPad: 5))
                             .padding(.top, 4)
-                    }
+                    
                 }
                 section("THEME") { ThemePicker() }
             }
@@ -691,11 +605,8 @@ struct Sidebar: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if Neo.isM3 {
-                Text(Neo.caps(title)).font(M3.font(13, weight: 640)).foregroundStyle(M3.primary).padding(.leading, 14).padding(.bottom, 4)
-            } else {
-                Text(Neo.caps(title)).font(Neo.mono(10.5, .bold)).tracking(Neo.track(1.2)).opacity(0.7).padding(.leading, 8).padding(.bottom, 4)
-            }
+                            Text(Neo.caps(title)).font(Neo.mono(10.5, .bold)).tracking(Neo.track(1.2)).opacity(0.7).padding(.leading, 8).padding(.bottom, 4)
+            
             content()
         }
     }
@@ -704,6 +615,71 @@ struct Sidebar: View {
         var seen = Set<String>()
         return store.projects.compactMap(\.org).filter { seen.insert($0.alias).inserted }
             .sorted { ($0.isSandbox == false ? 0 : 1, $0.alias.lowercased()) < ($1.isSandbox == false ? 0 : 1, $1.alias.lowercased()) }
+    }
+}
+
+/// Liquid Glass sidebar: a plain source list; macOS 26 floats it on glass like Finder or Mail.
+struct GlassSidebar: View {
+    @EnvironmentObject var store: ProjectStore
+    @ObservedObject private var chats = ChatStore.shared
+    @Binding var scope: Scope
+    @AppStorage(Themes.defaultsKey) private var themeID = AppTheme.neo.id
+
+    private var orgs: [OrgInfo] {
+        var seen = Set<String>()
+        return store.projects.compactMap(\.org).filter { seen.insert($0.alias).inserted }
+            .sorted { ($0.isSandbox == false ? 0 : 1, $0.alias.lowercased()) < ($1.isSandbox == false ? 0 : 1, $1.alias.lowercased()) }
+    }
+
+    var body: some View {
+        List(selection: Binding(get: { Optional(scope) }, set: { if let s = $0 { scope = s } })) {
+            Section("Claude Code") {
+                Label("Chats", systemImage: "bubble.left.and.bubble.right")
+                    .badge(chats.chats.count)
+                    .tag(Scope.chats)
+            }
+            Section("Library") {
+                ForEach(Category.allCases) { c in
+                    let n = store.count(c)
+                    if c == .all || c == .pinned || n > 0 {
+                        Label(c.rawValue, systemImage: c.symbol).badge(n).tag(Scope.category(c))
+                    }
+                }
+            }
+            if !orgs.isEmpty {
+                Section("Salesforce Orgs") {
+                    ForEach(orgs, id: \.alias) { org in
+                        Label {
+                            Text(org.alias)
+                        } icon: {
+                            Image(systemName: org.isSandbox == false ? "exclamationmark.triangle.fill" : "cloud")
+                                .foregroundStyle(org.isSandbox == false ? Color(nsColor: .systemRed) : Color.secondary)
+                        }
+                        .badge(Text(org.envLabel == "PROD" ? "Prod" : (org.envLabel ?? "")))
+                        .tag(Scope.org(org.alias))
+                        .help(org.username ?? "No sf CLI login for this alias")
+                    }
+                }
+            }
+            Section("Scanning") {
+                ForEach(store.roots, id: \.self) { root in
+                    Label(root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), systemImage: "folder")
+                        .lineLimit(1).truncationMode(.middle)
+                        .contextMenu { Button("Stop Scanning This Folder") { store.removeRoot(root) } }
+                }
+                Button { store.addRoot() } label: { Label("Add Folder…", systemImage: "plus") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+            Section("Appearance") {
+                ForEach(Themes.all) { t in
+                    Button { Themes.select(t) } label: {
+                        Label(t.name, systemImage: themeID == t.id ? "checkmark.circle.fill" : "circle")
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .listStyle(.sidebar)
     }
 }
 
@@ -718,33 +694,7 @@ struct SidebarRow: View {
     @State private var hover = false
 
     var body: some View {
-        if Neo.isM3 { m3 } else { classic }
-    }
-
-    /// Navigation-drawer item: icon (or colour dot), label, count; the active item sits in a
-    /// full-height secondary-container pill that springs in.
-    private var m3: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                if let symbol {
-                    Image(systemName: selected ? symbol + ".fill" : symbol)
-                        .font(.system(size: 14, weight: .semibold)).frame(width: 20)
-                } else {
-                    Circle().fill(swatch).frame(width: 10, height: 10).frame(width: 14)
-                }
-                Text(label).font(M3.font(14.5, weight: selected ? 680 : 480)).lineLimit(1)
-                Spacer(minLength: 4)
-                Text(count).font(M3.font(symbol == nil ? 11 : 12.5, weight: selected ? 680 : 500, width: symbol == nil ? 80 : 100))
-                    .monospacedDigit().opacity(symbol == nil ? 0.75 : 1)
-            }
-            .foregroundStyle(selected ? M3.onSecondaryContainer : M3.onSurfaceVariant)
-            .padding(.horizontal, symbol == nil ? 10 : 14).frame(height: symbol == nil ? 34 : 42)
-            .background(Capsule().fill(selected ? M3.secondaryContainer : (hover ? Neo.ink.opacity(0.06) : .clear)))
-            .contentShape(Capsule())
-            .animation(M3.fast, value: selected)
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
+         classic 
     }
 
     private var classic: some View {
@@ -798,30 +748,6 @@ struct ProjectCard: View {
                     pinButton.foregroundStyle(pinned ? Color(nsColor: .systemYellow) : .secondary)
                 }
                 .padding(.horizontal, 12).padding(.top, 12)
-            } else if Neo.isM3 {
-                // Expressive: the type's own shape (cookie, clover, burst…) as the badge.
-                // Cover band in the type's colour with its big shape bleeding off the corner.
-                ZStack(alignment: .leading) {
-                    M3Blob(lobes: project.kind.m3Shape.lobes, lobes2: project.kind.m3Shape.lobes,
-                           depth: project.kind.m3Shape.depth, rotation: selected ? .pi / Double(project.kind.m3Shape.lobes) : 0)
-                        .fill(Neo.card.opacity(M3.dark ? 0.12 : 0.45))
-                        .frame(width: 150, height: 150)
-                        .offset(x: 40, y: -18)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .animation(M3.spring, value: selected)
-                    HStack(spacing: 10) {
-                        ShapeBadge(symbol: project.kind.symbol, fill: Neo.card, fg: Neo.ink,
-                                   lobes: project.kind.m3Shape.lobes, depth: project.kind.m3Shape.depth, size: 38, active: selected)
-                        Text(project.kind.label).font(M3.font(13.5, weight: 600)).foregroundStyle(Neo.ink).lineLimit(1)
-                        Spacer()
-                        if let org = project.org { envBadge(org) }
-                        pinButton.foregroundStyle(Neo.ink)
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .frame(height: 70)
-                .background(project.kind.neo)
-                .clipped()
             } else {
                 HStack {
                     Text(project.kind.label.uppercased()).font(Neo.mono(11, .bold)).tracking(0.8).lineLimit(1)
@@ -834,7 +760,7 @@ struct ProjectCard: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(project.name).font(Neo.display(Neo.isM3 ? 28 : 21)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(project.name).font(Neo.display(21)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Text(project.displayPath).font(Neo.mono(10.5)).foregroundStyle(Neo.isApple ? AnyShapeStyle(.secondary) : AnyShapeStyle(Neo.ink.opacity(0.65))).lineLimit(1).truncationMode(.middle)
 
                 if let org = project.org {
@@ -858,8 +784,7 @@ struct ProjectCard: View {
 
                 Spacer(minLength: 6)
 
-                if Neo.isM3 { m3Footer } else {
-                HStack(spacing: 7) {
+                                HStack(spacing: 7) {
                     HStack(spacing: 3) {
                         Image(systemName: "clock.fill").font(.system(size: 9, weight: .bold))
                         Text(Neo.isApple ? shortAgo(project.modified).lowercased() : shortAgo(project.modified)).font(Neo.mono(10.5, .bold)).lineLimit(1)
@@ -882,14 +807,14 @@ struct ProjectCard: View {
                         .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.onInk, shadow: 2.5, shadowColor: project.kind.neo, font: Neo.display(13), hPad: 9, vPad: 5))
                         .help("Open in \(Editor.preferred(for: project.kind).rawValue)")
                 }
-                }
+                
             }
-            .padding(Neo.isM3 ? 16 : 12)
+            .padding(12)
         }
         .frame(minHeight: 232, alignment: .top)
         .brutal(Neo.card, shadow: selected ? 8 : 6, shadowColor: selected ? Neo.pink : Neo.ink, border: selected ? 3.5 : 3)
         .overlay(alignment: .topTrailing) {
-            if let org = project.org, !Neo.isApple, !Neo.isM3 {
+            if let org = project.org, !Neo.isApple {
                 if org.isScratch {
                     Sticker(text: "SCRATCH", fill: Neo.violet, fg: Neo.ink, angle: -5).offset(x: 10, y: -14)
                 } else if org.isSandbox == false {
@@ -900,46 +825,6 @@ struct ProjectCard: View {
             }
         }
         .contentShape(Rectangle())
-    }
-
-    /// Environment as a small expressive shape: burst for production, cookie for sandbox, clover for scratch.
-    @ViewBuilder private func envBadge(_ org: OrgInfo) -> some View {
-        Group {
-            if org.isScratch {
-                ShapeBadge(symbol: "sparkles", fill: Neo.violet, fg: Neo.ink, lobes: 4, depth: 0.16, size: 30)
-            } else if org.isSandbox == false {
-                ShapeBadge(symbol: "exclamationmark", fill: M3.error, fg: M3.dark ? Color(hex: 0x690005) : .white, lobes: 12, depth: 0.12, size: 32)
-            } else if org.isSandbox == true {
-                ShapeBadge(symbol: "testtube.2", fill: Neo.green, fg: Neo.ink, lobes: 8, depth: 0.1, size: 30)
-            }
-        }
-        .help(org.envLabel.map { $0 == "PROD" ? "Production org" : "\($0) org" } ?? "")
-    }
-
-    /// Expressive footer: tonal icon buttons and an Open split button with the editor choices.
-    private var m3Footer: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 4) {
-                Image(systemName: "clock").font(.system(size: 11, weight: .semibold))
-                Text(shortAgo(project.modified).lowercased()).font(M3.font(12.5, weight: 560)).monospacedDigit()
-            }
-            .foregroundStyle(M3.onSurfaceVariant).fixedSize()
-            .help(project.modified.map { "Edited " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
-            Spacer(minLength: 2)
-            M3IconButton(symbol: "terminal", help: "Open in Terminal") { Actions.terminal(project) }
-            M3IconButton(symbol: "folder", help: "Show in Finder") { Actions.reveal(project) }
-            if project.org != nil {
-                M3IconButton(symbol: "safari", help: "Open org in a browser profile…", fill: Neo.blue) { picking.toggle() }
-                    .popover(isPresented: $picking, arrowEdge: .bottom) { OrgOpenPicker(project: project) { picking = false }.environmentObject(store) }
-                M3IconButton(symbol: "link", help: "Copy org login link (paste in any browser)", fill: Neo.blue) { store.copyOrgLink(project) }
-            }
-            if project.installedApp != nil {
-                M3IconButton(symbol: "play.fill", help: "Launch app", fill: Neo.green) { Actions.launch(project) }
-            }
-            SplitButton(title: "Open", action: { Actions.open(project, in: .preferred(for: project.kind)) },
-                        options: Editor.options(for: project.kind).map { e in ("Open in \(e.rawValue)", { Actions.open(project, in: e) }) })
-                .help("Open in \(Editor.preferred(for: project.kind).rawValue); arrow for other editors")
-        }
     }
 
     private var pinButton: some View {
@@ -1043,17 +928,6 @@ struct Inspector: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 30).padding(.top, 220).frame(maxWidth: .infinity)
-            }
-            else if Neo.isM3 {
-                VStack(spacing: 14) {
-                    M3Blob(lobes: 4, lobes2: 4, depth: 0.16).fill(M3.primaryContainer)
-                        .frame(width: 96, height: 96)
-                        .overlay(Image(systemName: "hand.tap").font(.system(size: 34, weight: .medium)).foregroundStyle(M3.onPrimaryContainer))
-                    Text("Pick a project").font(M3.emphasized(30))
-                    Text("Click a card to see its details here. Double-click to open it in its editor.")
-                        .font(M3.font(14)).foregroundStyle(M3.onSurfaceVariant).multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 30).padding(.top, 180).frame(maxWidth: .infinity)
             }
             else {
                 VStack(alignment: .leading, spacing: 8) {

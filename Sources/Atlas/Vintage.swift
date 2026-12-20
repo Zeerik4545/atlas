@@ -106,8 +106,6 @@ struct TitleCard: View {
 /// Window root: the app plus the vintage theme's iris wipe and launch title card.
 struct ThemedRoot: View {
     @AppStorage(Themes.defaultsKey) private var themeID = AppTheme.neo.id
-    @AppStorage(Seed.key) private var seed = Seed.purple.rawValue
-    @AppStorage(Seed.customKey) private var customSeed = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var iris: CGFloat = 1
     @State private var irisOn = false
@@ -115,10 +113,11 @@ struct ThemedRoot: View {
 
     var body: some View {
         ZStack {
-            ContentView().id("\(themeID)-\(seed)-\(customSeed)")   // redraw everything when the theme changes
+            ContentView().id(themeID)   // redraw everything when the theme changes
             if irisOn { IrisReveal(progress: iris) }
             if titleCard && !reduceMotion { TitleCard().transition(.opacity) }
         }
+        .background(WindowChrome(glass: Themes.byID(themeID).style == .glass))
         .onChange(of: themeID) { _, new in
             guard Themes.byID(new).style == .vintage, !reduceMotion else { return }
             iris = 0; irisOn = true
@@ -129,5 +128,23 @@ struct ThemedRoot: View {
             guard titleCard else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation(.easeIn(duration: 0.45)) { titleCard = false } }
         }
+    }
+}
+
+/// Liquid Glass uses the standard title bar and toolbar (title, glass controls); the other themes
+/// draw their own chrome edge to edge under a hidden, transparent title bar.
+struct WindowChrome: NSViewRepresentable {
+    let glass: Bool
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { apply(v.window) }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) { DispatchQueue.main.async { apply(v.window) } }
+    private func apply(_ w: NSWindow?) {
+        guard let w else { return }
+        w.titleVisibility = glass ? .visible : .hidden
+        w.titlebarAppearsTransparent = !glass
+        w.toolbarStyle = .unified
     }
 }

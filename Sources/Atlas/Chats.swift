@@ -350,9 +350,11 @@ struct ChatsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(Neo.caps("CLAUDE CHATS")).font(Neo.display(Neo.isM3 ? 40 : 22))
-                Text("\(visible.count)").font(Neo.mono(14, .bold))
-                    .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
+                if !Neo.isApple {   // Liquid Glass shows the title in the window toolbar
+                    Text(Neo.caps("CLAUDE CHATS")).font(Neo.display(22))
+                    Text("\(visible.count)").font(Neo.mono(14, .bold))
+                        .padding(.horizontal, 6).brutal(Neo.yellow, shadow: 2, border: 2)
+                }
                 Spacer()
                 if ChatTerminal.installed.count > 1 {
                     Menu {
@@ -414,12 +416,7 @@ struct ChatsPage: View {
             guard let f else { return "All" }
             return f == "~ (home)" ? "Home" : (f as NSString).lastPathComponent
         }
-        if Neo.isM3 {
-            ConnectedGroup(items: items, selected: tab, title: { "\(name($0))  \(n($0))" },
-                           symbol: { $0 == nil ? "tray.full" : ($0 == "Claude app workspace" ? "app.badge" : "folder") },
-                           pick: { tab = $0 })
-        } else {
-            FlowLayout(spacing: 10) {
+                    FlowLayout(spacing: 10) {
                 ForEach(items, id: \.self) { f in
                     let on = tab == f
                     Button { withAnimation(.snappy) { tab = f } } label: {
@@ -434,7 +431,7 @@ struct ChatsPage: View {
                     .help(f ?? "All folders")
                 }
             }
-        }
+        
     }
 
     private func resume(_ c: ClaudeChat) {
@@ -453,7 +450,7 @@ struct ChatRow: View {
             Image(systemName: chat.fromApp ? "app.badge" : "terminal")
                 .font(.system(size: 14, weight: .bold))
                 .frame(width: 34, height: 34)
-                .background(Neo.isM3 ? AnyShapeStyle(Neo.violet) : AnyShapeStyle(Neo.violet), in: Neo.isM3 ? AnyShape(M3Blob(lobes: 9, lobes2: 9, depth: 0.09)) : AnyShape(Neo.shape(0.4)))
+                .background(Neo.violet, in: Neo.shape(0.4))
             VStack(alignment: .leading, spacing: 4) {
                 Text(chat.title).font(Neo.display(15, .semibold)).lineLimit(1)
                 HStack(spacing: 10) {
@@ -470,7 +467,7 @@ struct ChatRow: View {
             Button {
                 if let err = ChatLauncher.resume(chat) { store.flash(err, ok: false) }
                 else { store.flash("RESUMING IN \(ChatTerminal.preferred.rawValue.uppercased())") }
-            } label: { Text(Neo.isApple || Neo.isM3 ? "Resume" : "RESUME →") }
+            } label: { Text(Neo.isApple ? "Resume" : "RESUME →") }
                 .buttonStyle(NeoButtonStyle(fill: Neo.ink, fg: Neo.onInk, shadow: 2.5, shadowColor: Neo.violet, font: Neo.display(13), hPad: 10, vPad: 5))
                 .help("Open \(ChatTerminal.preferred.rawValue) in \(chat.displayFolder) and run claude --resume")
                 .fixedSize()
@@ -499,7 +496,7 @@ struct ChatDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(chat.title).font(Neo.display(Neo.isM3 ? 26 : 20)).fixedSize(horizontal: false, vertical: true)
+            Text(chat.title).font(Neo.display(20)).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 10) {
                 Row("Folder", chat.displayFolder)
                 if let s = chat.started { Row("Started", s.formatted(date: .abbreviated, time: .shortened)) }

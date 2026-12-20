@@ -16,7 +16,7 @@ enum Neo {
     /// Brutal and Material keep shouty labels; the Apple theme uses sentence case.
     static func caps(_ s: String) -> String {
         // Only rewrite shouty labels; leave names like an org alias or git branch as typed.
-        guard isApple || isM3, s == s.uppercased(), s.contains(where: \.isLetter) else { return s }
+        guard isApple, s == s.uppercased(), s.contains(where: \.isLetter) else { return s }
         let fixes = ["sf": "SF", "lwc": "LWC", "api": "API", "prod": "Production", "prod!": "Production", "apex": "Apex",
                      "dx": "DX", "ios": "iOS", "(swiftpm)": "(SwiftPM)", "orgs": "orgs", "mac": "Mac", "salesforce": "Salesforce",
                      "web": "Web", "node": "Node", "python": "Python", "swift": "Swift", "org": "Org", "kotlin": "Kotlin"]
@@ -28,9 +28,7 @@ enum Neo {
         return out
     }
     /// Letter spacing for small labels: wide in the loud themes, none in the Apple one.
-    static func track(_ v: CGFloat) -> CGFloat { isApple || isM3 ? 0 : v }
-    /// Material 3 Expressive themes.
-    static var isM3: Bool { t.style == .material }
+    static func track(_ v: CGFloat) -> CGFloat { isApple ? 0 : v }
 
     static var paper: Color { t.paper }
     static var paper2: Color { t.paper2 }
@@ -50,10 +48,10 @@ enum Neo {
     static var sand: Color { t.sand }
 
     /// Divider thickness between panes and under card bands.
-    static var rule: CGFloat { isBrutal ? 3 : (isApple || isM3 ? 0 : 1) }
-    /// Outline width: brutal keeps the requested weight, glass uses a hairline, material none.
+    static var rule: CGFloat { isBrutal ? 3 : (isApple ? 0 : 1) }
+    /// Outline width: brutal keeps the requested weight, glass uses a hairline.
     static func lineW(_ w: CGFloat) -> CGFloat {
-        switch t.style { case .brutal, .vintage: w; case .glass: w > 0 ? 1 : 0; case .material: 0 }
+        switch t.style { case .brutal, .vintage: w; case .glass: w > 0 ? 1 : 0 }
     }
     /// Only neo-brutalism tilts its stickers.
     static func tilt(_ deg: Double) -> Double { isBrutal || isVintage ? deg : 0 }
@@ -62,18 +60,12 @@ enum Neo {
     static func display(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
         // Vintage: chunky title-card face for headings, an old-style serif for everything smaller.
         if isVintage { return size >= 19 ? .custom("Ultra", size: size) : .custom("Old Standard TT", size: size).weight(.bold) }
-        if isM3 {
-            // Emphasized: big text goes narrow and heavy; smaller text stays regular width.
-            let w: CGFloat = weight == .heavy || weight == .black ? 850 : weight == .bold ? 700 : weight == .semibold ? 600 : weight == .medium ? 520 : 420
-            return size >= 22 ? M3.font(size, weight: max(w, 720), width: 45) : M3.font(size, weight: w, width: 100)
-        }
         if let f = t.displayFont { return .custom(f, size: size).weight(weight) }
         return .system(size: size, weight: weight, design: t.rounded ? .rounded : .default)
     }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
         if let f = t.monoFont { return .custom(f, size: size).weight(weight) }
         if isApple { return .system(size: size + 1, weight: weight == .bold ? .semibold : .regular) }
-        if isM3 { return M3.font(size + 1, weight: weight == .bold ? 600 : 460, width: 100).monospacedDigit() }
         return .system(size: size, weight: weight, design: .monospaced)
     }
 
@@ -155,12 +147,6 @@ struct Brutal: ViewModifier {
                 .background(fill)
                 .clipShape(Neo.shape())
                 .overlay(Neo.shape().strokeBorder(highlighted ? Color.accentColor : Neo.line, lineWidth: highlighted ? 2.5 : (border > 0 ? 1 : 0)))
-        case .material:
-            // Flat tonal surfaces; the selected card gets a primary outline instead of a shadow.
-            content
-                .background(fill)
-                .clipShape(Neo.shape())
-                .overlay(Neo.shape().strokeBorder(M3.primary, lineWidth: highlighted ? 3 : 0))
         case .vintage:
             let shape = WobblyRect(radius: 10, seed: border * 7 + shadow)
             content
@@ -178,7 +164,7 @@ extension View {
     }
 }
 
-/// A chunky button that presses down onto its shadow (brutal), or a soft pill (glass, material).
+/// A chunky button that presses down onto its shadow (brutal), or a soft pill (glass).
 struct NeoButtonStyle: ButtonStyle {
     var fill: Color = Neo.card
     var fg: Color = Neo.ink
@@ -211,15 +197,6 @@ struct NeoButtonStyle: ButtonStyle {
                 .modifier(GlassSurface(tint: prominent ? Color.accentColor : (fill == Neo.card ? nil : fill), shape: Capsule(), interactive: true))
                 .scaleEffect(pressed ? 0.96 : 1)
                 .contentShape(Capsule())
-        case .material:
-            // Expressive: pill at rest, corners squash toward a rounded square when pressed.
-            let prominent = fill == Neo.ink
-            label
-                .foregroundStyle(prominent ? M3.onPrimary : fg)
-                .background(MorphRect(roundness: pressed ? 0.38 : 1)
-                    .fill(prominent ? M3.primary : fill == Neo.card ? M3.surfaceHigh : fill))
-                .contentShape(Capsule())
-                .animation(M3.fast, value: pressed)
         case .vintage:
             // Rubber-hose squash: wider and shorter while held, springs back on release.
             let shape = WobblyRect(radius: 12, seed: hPad + vPad)
@@ -265,7 +242,7 @@ struct NeoTag: View {
         .font(Neo.mono(10.5, .bold))
         .foregroundStyle(fg)
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(Neo.isBrutal || fill != Neo.card ? fill : (Neo.style == .glass ? Color.white.opacity(0.08) : Neo.isM3 ? M3.surfaceHigh : Neo.paper2))
+        .background(Neo.isBrutal || fill != Neo.card ? fill : (Neo.style == .glass ? Color.white.opacity(0.08) : Neo.paper2))
         .clipShape(Neo.shape(0.35))
         .overlay(Neo.shape(0.35).strokeBorder(Neo.isBrutal ? Neo.ink : Neo.line, lineWidth: Neo.lineW(2)))
     }
@@ -348,25 +325,7 @@ struct PaneBackground: ViewModifier {
     var edge: HorizontalEdge = .leading
     func body(content: Content) -> some View {
         if Neo.style == .glass {
-            content.background {
-                Color.clear
-                    .modifier(GlassSurface(tint: nil, shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
-                    .padding(8)
-            }
-        } else if Neo.isM3 {
-            // Expressive: the pane floats as a rounded surface on the tinted canvas.
-            // Navigation-drawer surface: flush with the window edge (so it follows the window's own
-            // corners), only the inner corners rounded. Scrollers hidden to keep the edge clean.
-            let r: CGFloat = 28
-            content
-                .scrollIndicators(.never)
-                .background {
-                    UnevenRoundedRectangle(topLeadingRadius: edge == .trailing ? r : 0, bottomLeadingRadius: edge == .trailing ? r : 0,
-                                           bottomTrailingRadius: edge == .leading ? r : 0, topTrailingRadius: edge == .leading ? r : 0,
-                                           style: .continuous)
-                        .fill(Neo.paper2)
-                }
-                .background(Neo.paper)
+            content   // the native sidebar and inspector draw their own glass
         } else {
             content.background(Neo.paper2)
         }

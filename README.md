@@ -10,7 +10,7 @@ A neo-brutalist macOS app that finds every coding project on your Mac and shows 
 - **Filters**: by type, by org, or only projects pointed at production.
 - **Actions**: open in VS Code, Antigravity or Android Studio, open the org in a chosen Chrome or Brave profile (or copy a login link), start Claude Code, open Terminal or Finder, copy the path.
 - **Claude Code chats**: every Claude Code session on the Mac, in folder tabs, with a read-only preview and one-click resume in Terminal or Ghostty. Only titles and dates are cached.
-- **Themes**: Neo Brutal, Liquid Glass (native glass, dark), Material, Material Dark and Vintage Cartoon (1930s film look) — sidebar › THEME, or ⌥⌘1–5.
+- **Themes**: Neo Brutal, Liquid Glass (Apple's native macOS 26 sidebar, toolbar, search and inspector, dark) and Vintage Cartoon (1930s film look). Sidebar › Theme, or ⌥⌘1–3.
 - **Responsive layout**: the sidebar auto-hides and the details panel floats over the cards in narrow windows.
 
 ## Build

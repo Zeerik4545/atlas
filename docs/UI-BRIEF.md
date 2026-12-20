@@ -17,7 +17,7 @@ The rebuild is a **UI rebuild**: keep all behaviour and data below, redesign the
 - SwiftUI app, Swift Package (no Xcode project), built with `./build.sh`, installs to /Applications.
 - macOS 14 minimum; on macOS 26 the "Liquid Glass" theme uses native `glassEffect`.
 - Window: hidden title bar, traffic lights over the content (leave ~84pt free at top-left when the sidebar is hidden). Window is draggable by its background. Default 1440×900, minimum 640×560.
-- Custom fonts are bundled (Space Grotesk, JetBrains Mono, Roboto Flex, Ultra, Old Standard TT, Courier Prime).
+- Custom fonts are bundled (Space Grotesk, JetBrains Mono, Ultra, Old Standard TT, Courier Prime).
 - All views read theme tokens (colours, fonts, radii, borders) from one place, so several themes can coexist. Keep that: **the redesign should be a theme system, not one hard-coded look.**
 
 ---
@@ -85,7 +85,7 @@ Sections, top to bottom:
 2. **Library** → All Projects, Pinned, Salesforce, Mac Apps, Mobile, Web & Node, Python, Other. Each row has an icon or colour swatch and a count. Rows with 0 are hidden, except All and Pinned.
 3. **Salesforce orgs** → one row per org alias with an environment label (PROD, Sandbox, ?). Production orgs are listed first. Tooltip shows the username. Clicking filters the projects to that org.
 4. **Scanning** → folders being scanned (right-click to remove) and an "Add folder" button.
-5. **Theme** → theme list. When a Material theme is active, also a row of seed-colour swatches plus a custom colour picker.
+5. **Theme** → theme list.
 
 ### 2. Header
 - Sidebar toggle.
@@ -174,11 +174,10 @@ Short confirmations at the bottom centre, e.g. "Link copied", "Resuming in Termi
 | Theme | Character |
 |---|---|
 | **Neo Brutal** (default) | cream paper, thick black borders, hard offset shadows, flat bright colours, Space Grotesk + JetBrains Mono, tilted "PROD!/SANDBOX" stickers, uppercase labels |
-| **Liquid Glass** | dark, native macOS 26 glass panels, system font, Apple-style tiles, sentence case, no gradients |
-| **Material (Expressive)** + **Material Dark** | Material 3 Expressive: tonal colour from a seed (7 presets plus a custom colour picker), Roboto Flex with heavy condensed display numerals, expressive shapes (cookie/clover/burst) for badges, connected button groups, pill buttons that squash when pressed, floating pill toolbar, wavy progress bar, FAB menu, flush navigation-drawer panes |
+| **Liquid Glass** | Apple's own window structure: NavigationSplitView (floating glass sidebar), native toolbar with grouped glass buttons, toolbar search, native inspector. Dark, system font, plain content (glass only on the navigation layer), no gradients |
 | **Vintage Cartoon** | 1930s cartoon era: sepia paper, hand-inked wobbly outlines, rubber-hose squash animations, Ultra / Old Standard / Courier fonts, rubber-stamp badges, iris transition. No film grain, flicker or scratches. |
 
-Themes switch from the sidebar or with ⌥⌘1–5 and apply instantly to the whole window.
+Themes switch from the sidebar or with ⌥⌘1–3 and apply instantly to the whole window.
 
 ---
 
@@ -188,7 +187,7 @@ Themes switch from the sidebar or with ⌥⌘1–5 and apply instantly to the wh
 - Salesforce cards show **who** is connected (the username), not just the alias.
 - Opening an org can use a specific browser profile; copy-link is always available as an alternative.
 - The project index is saved between launches and rescanned on open, so the UI must show cached results immediately with a scanning indicator.
-- Keyboard: ⌘K/⌘F search, ⌘R rescan, ⌘0 sidebar, ⌘I details, ⌘O add folder, ⌥⌘1–5 themes.
+- Keyboard: ⌘K/⌘F search, ⌘R rescan, ⌘0 sidebar, ⌘I details, ⌘O add folder, ⌥⌘1–3 themes.
 - Accessibility: icon-only buttons have labels and tooltips, and text stays selectable where it's data (paths, usernames, ids).
 - Narrow windows must stay usable: hide the sidebar, float the details panel, wrap chips and tabs, shorten button labels to icons.
 
@@ -203,7 +202,6 @@ Themes switch from the sidebar or with ⌥⌘1–5 and apply instantly to the wh
 | `Sources/Atlas/Views.swift` | main window, sidebar, header, stats, cards, project details |
 | `Sources/Atlas/Chats.swift` | Claude chats index, preview, resume, chats page and details |
 | `Sources/Atlas/Theme.swift`, `Themes.swift` | theme tokens, shared box and button styles, theme list and picker |
-| `Sources/Atlas/M3.swift`, `Dynamic.swift` | Material 3 Expressive components and seed-colour schemes |
 | `Sources/Atlas/Vintage.swift` | Vintage shapes, title card, iris transition |
 | `Sources/Atlas/Browsers.swift` | browser-profile picker |
 | `Sources/Atlas/Scanner.swift`, `Store.swift`, `Model.swift` | detection, state, actions, data model |
